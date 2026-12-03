@@ -2,6 +2,10 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.1.1 — 2026-12-04 — Magic Kernel Sharp on Ubuntu's libvips
+- The Magic Kernel Sharp downscaler uses the 2013 kernel where libvips is older than 8.16 (Ubuntu 24.04, the
+  container's base), and Lanczos3 without libvips, instead of failing. Found by the GitHub test run.
+
 ## 0.1.0 — 2026-12-04 — First version
 - Download and Send / Download and Process, from the page or with a token (browser extension, phone).
 - Process: Lanczos3 shrink so Topaz (2x, 4x or 6x, picked per picture) lands at 30-32 MP; pictures already at 30 MP

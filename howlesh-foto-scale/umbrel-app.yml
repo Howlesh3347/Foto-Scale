@@ -2,7 +2,7 @@ manifestVersion: 1
 id: howlesh-foto-scale
 category: files
 name: Foto Scale
-version: "0.1.0"
+version: "0.1.1"
 tagline: Send artwork to Immich, upscale it with Topaz and optimise it
 description: >-
   Foto Scale takes pictures you send from your browser or phone and puts them in Immich.
@@ -12,7 +12,7 @@ description: >-
   with the original. Each step shows as a tag in Immich: Downloaded, Downscaled, Upscaled,
   Finished.
 releaseNotes: >-
-  First version.
+  First version (0.1.1: Magic Kernel Sharp works with Ubuntu's libvips).
 developer: Howlesh
 website: https://github.com/Howlesh3347/Foto-Scale
 dependencies:

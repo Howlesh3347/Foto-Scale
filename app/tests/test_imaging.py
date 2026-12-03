@@ -146,3 +146,33 @@ def test_optimize_keeps_exif_and_profile(tmp_path):
     with Image.open(out) as im:
         assert im.info.get("icc_profile") == icc
         assert im.getexif().get(0x010E) == "from Foto Scale test"
+
+
+def test_magic_kernel_falls_back_on_older_libvips(tmp_path, monkeypatch):
+    """Ubuntu 24.04's libvips has no mks2021: the 2013 kernel is used instead, then Lanczos3."""
+    if not imaging.HAVE_VIPS:
+        pytest.skip("no libvips here")
+    import pyvips
+    real = pyvips.Image.resize
+    tried = []
+
+    def resize(self, scale, **kw):
+        tried.append(kw.get("kernel"))
+        if kw.get("kernel") == "mks2021":
+            raise pyvips.Error("no value mks2021 in gtype VipsKernel")
+        return real(self, scale, **kw)
+    monkeypatch.setattr(pyvips.Image, "resize", resize)
+    src = picture(tmp_path / "s.png", 500, 300)
+    dst = imaging.downscale(src, str(tmp_path / "d.png"), 400, 240, "magic-kernel-sharp")
+    assert tried[:2] == ["mks2021", "mks2013"]
+    with Image.open(dst) as im:
+        assert im.size == (400, 240)
+
+
+def test_magic_kernel_without_libvips_uses_lanczos(tmp_path, monkeypatch):
+    monkeypatch.setattr(imaging, "HAVE_VIPS", False)
+    src = picture(tmp_path / "s.png", 500, 300)
+    a = imaging.downscale(src, str(tmp_path / "a.png"), 400, 240, "magic-kernel-sharp")
+    b = imaging.downscale(src, str(tmp_path / "b.png"), 400, 240, "lanczos3")
+    with Image.open(a) as x, Image.open(b) as y:
+        assert x.tobytes() == y.tobytes()

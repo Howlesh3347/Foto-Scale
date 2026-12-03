@@ -66,10 +66,15 @@ def downscale(src, dst, tw, th, method="lanczos3"):
     """Shrink to tw x th and save a lossless PNG (for Topaz). Colour profile kept."""
     if method == "magic-kernel-sharp" and HAVE_VIPS:
         import pyvips
-        im = pyvips.Image.new_from_file(src, access="sequential")
-        out = im.resize(tw / im.width, vscale=th / im.height, kernel="mks2021")
-        out.pngsave(dst, compression=1)
-        return dst
+        # libvips 8.16+ has the 2021 version; Ubuntu 24.04 ships 8.15, which has the 2013 one
+        for kernel in ("mks2021", "mks2013"):
+            try:
+                im = pyvips.Image.new_from_file(src, access="sequential")
+                im.resize(tw / im.width, vscale=th / im.height, kernel=kernel).pngsave(dst, compression=1)
+                return dst
+            except pyvips.Error:
+                continue
+        method = "lanczos3"                       # very old libvips: nearest match
     with Image.open(src) as im:
         icc = im.info.get("icc_profile")
         im = _rgb_or_rgba(im)
