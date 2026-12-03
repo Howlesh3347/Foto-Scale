@@ -15,7 +15,7 @@ RUN curl -fsSL "https://github.com/libjxl/libjxl/releases/download/v${JXL}/jxl-l
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir --break-system-packages -r requirements.txt
+RUN pip install --no-cache-dir --break-system-packages --ignore-installed -r requirements.txt
 COPY fotoscale ./fotoscale
 COPY entrypoint.sh /entrypoint.sh
 

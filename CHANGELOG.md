@@ -5,6 +5,7 @@ Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` kee
 ## 0.1.1 — 2026-12-04 — Magic Kernel Sharp on Ubuntu's libvips
 - The Magic Kernel Sharp downscaler uses the 2013 kernel where libvips is older than 8.16 (Ubuntu 24.04, the
   container's base), and Lanczos3 without libvips, instead of failing. Found by the GitHub test run.
+- Container build: Python packages install next to Debian's own copies instead of failing to replace them.
 
 ## 0.1.0 — 2026-12-04 — First version
 - Download and Send / Download and Process, from the page or with a token (browser extension, phone).
