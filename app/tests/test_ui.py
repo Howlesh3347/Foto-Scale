@@ -1,0 +1,306 @@
+"""The Foto Scale page in a real browser: what shows, what the buttons do, and how it looks on desktop and phone.
+
+Screenshots are compared with saved ones (tests/baselines/<platform>/). Missing baselines are created on the first run;
+set UPDATE_BASELINES=1 to accept an intended change of look."""
+
+import os
+import platform
+
+import pytest
+from PIL import Image, ImageChops, ImageStat
+
+from tests.conftest import BROWSER, picture
+
+BASE = os.path.join(os.path.dirname(__file__), "baselines", platform.system().lower() + "-" + (os.environ.get("BASELINE_SET") or "local"))
+SHOTS = os.path.join(os.path.dirname(__file__), "screenshots")
+
+
+@pytest.fixture(scope="module")
+def browser():
+    from playwright.sync_api import sync_playwright
+    pw = sync_playwright().start()
+    b = pw.chromium.launch(headless=True, executable_path=BROWSER) if BROWSER else pw.chromium.launch(headless=True)
+    yield b
+    b.close()
+    pw.stop()
+
+
+@pytest.fixture
+def page(browser, app_server):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    p = ctx.new_page()
+    p.errors = []
+    p.on("pageerror", lambda e: p.errors.append(str(e)))
+    p.on("console", lambda m: p.errors.append(m.text) if m.type == "error" else None)
+    p.base = app_server.url
+    p.ctx_app = app_server.ctx
+    yield p
+    ctx.close()
+
+
+def open_page(page, hash_=""):
+    page.goto(page.base + "/" + hash_)
+    page.wait_for_selector("body[data-ready='1']", timeout=10000)
+
+
+def seed(ctx):
+    j = ctx.jobs
+    ids = {}
+    ids["queued"] = j.add(mode="process", filename="waiting.png")
+    ids["downscaled"] = j.add(mode="process", filename="shrunk.png", state="downscaled")
+    j.update(ids["downscaled"], orig_asset="a1", factor=4)
+    ids["upscaling"] = j.add(mode="process", filename="in-topaz.png", state="upscaling")
+    j.update(ids["upscaling"], orig_asset="a2", factor=4, note="Topaz 40%")
+    ids["finished"] = j.add(mode="process", filename="done.png", state="finished", album_name="Artwork")
+    ids["send"] = j.add(mode="send", filename="sent.jpg", state="finished")
+    ids["failed"] = j.add(mode="process", filename="broken.png", state="failed")
+    j.update(ids["failed"], error="Topaz says the run failed", orig_asset="a3", factor=4)
+    return ids
+
+
+def card(page, jid):
+    return page.locator('[data-job="%d"]' % jid)
+
+
+def steps(page, jid):
+    out = {}
+    for s in card(page, jid).locator(".fs-step").all():
+        cls = s.get_attribute("class")
+        out[s.inner_text()] = "done" if "is-done" in cls else "now" if "is-now" in cls else "bad" if "is-bad" in cls else "-"
+    return out
+
+
+# -- what shows
+def test_loads_clean_with_version(page):
+    open_page(page)
+    assert page.get_by_test_id("version").inner_text().startswith("v")
+    assert page.errors == []
+
+
+def test_tabs_switch(page):
+    open_page(page)
+    for tab in ("add", "topaz", "settings", "devices", "queue"):
+        page.click('[data-tab="%s"]' % tab)
+        assert page.locator('[data-pane="%s"]' % tab).is_visible()
+        assert page.locator(".fs-pane.is-on").count() == 1
+    open_page(page, "#settings")
+    assert page.locator('[data-pane="settings"]').is_visible()
+
+
+def test_queue_cards_show_each_step(page):
+    ids = seed(page.ctx_app)
+    open_page(page)
+    assert steps(page, ids["queued"]) == {"Downloaded": "now", "Downscaled": "-", "Upscaled": "-", "Finished": "-"}
+    assert steps(page, ids["downscaled"]) == {"Downloaded": "done", "Downscaled": "done", "Upscaled": "now", "Finished": "-"}
+    assert steps(page, ids["upscaling"])["Upscaled"] == "now"
+    assert "Topaz 40%" in card(page, ids["upscaling"]).inner_text()
+    assert set(steps(page, ids["finished"]).values()) == {"done"}
+    assert steps(page, ids["send"]) == {"Downloaded": "done", "Finished": "done"}       # Send skips the middle steps
+    assert steps(page, ids["failed"]) == {"Downloaded": "done", "Downscaled": "done", "Upscaled": "bad", "Finished": "-"}
+    assert "Topaz says the run failed" in card(page, ids["failed"]).inner_text()
+    assert card(page, ids["finished"]).locator(".fs-pill", has_text="Artwork").count() == 1
+    assert card(page, ids["send"]).locator(".fs-pill", has_text="Library").count() == 1
+
+
+def test_counts(page):
+    seed(page.ctx_app)
+    open_page(page)
+    c = {e.get_attribute("data-count"): e.locator("b").inner_text() for e in page.locator(".fs-count").all()}
+    assert c == {"queued": "1", "working": "1", "upscaling": "1", "finished": "2", "failed": "1"}
+
+
+def test_buttons_on_cards(page):
+    ids = seed(page.ctx_app)
+    page.ctx_app.jobs.update(ids["failed"], orig_asset=None)        # failed before reaching Immich: retry starts over
+    open_page(page)
+    assert card(page, ids["failed"]).locator('[data-action="retry"]').count() == 1
+    assert card(page, ids["finished"]).locator('[data-action="retry"]').count() == 0
+    assert card(page, ids["upscaling"]).locator('[data-action="remove"]').count() == 0   # can't remove while in Topaz
+    card(page, ids["failed"]).locator('[data-action="retry"]').click()
+    page.wait_for_function("() => !document.querySelector('[data-job=\"%d\"].is-failed')" % ids["failed"])
+    assert page.ctx_app.jobs.get(ids["failed"])["state"] != "failed"
+    card(page, ids["send"]).locator('[data-action="remove"]').click()
+    page.wait_for_function("() => !document.querySelector('[data-job=\"%d\"]')" % ids["send"])
+
+
+def test_job_details_dialog(page):
+    ids = seed(page.ctx_app)
+    open_page(page)
+    card(page, ids["queued"]).click()
+    d = page.get_by_test_id("dialog")
+    d.wait_for(state="visible")
+    assert "Added" in d.inner_text()
+    page.keyboard.press("Escape")
+    assert d.is_hidden()
+
+
+def test_empty_queue_message(page):
+    open_page(page)
+    assert page.get_by_test_id("empty").is_visible()
+
+
+def test_banner_when_immich_key_missing(page):
+    page.ctx_app.settings.update({"immich_key": ""})
+    open_page(page)
+    assert "Immich API key" in page.get_by_test_id("banner").inner_text()
+
+
+def test_pause_and_resume(page):
+    open_page(page)
+    page.get_by_test_id("pause").click()
+    page.wait_for_function("() => document.querySelector('[data-testid=pause]').textContent === 'Resume'")
+    assert page.ctx_app.settings.get("paused") is True
+    assert "Paused" in page.get_by_test_id("banner").inner_text()
+    page.get_by_test_id("pause").click()
+    page.wait_for_function("() => document.querySelector('[data-testid=pause]').textContent === 'Pause'")
+
+
+# -- add
+def test_add_picture_to_album(page, tmp_path):
+    open_page(page, "#add")
+    page.wait_for_function("() => document.querySelectorAll('[data-testid=album] option').length === 3")
+    page.get_by_test_id("file").set_input_files(picture(tmp_path / "Mine.png", 200, 100))
+    assert "1 picture chosen" in page.get_by_test_id("drop").inner_text()
+    page.get_by_test_id("mode").select_option("send")
+    page.get_by_test_id("album").select_option(label="Wallpapers")
+    page.get_by_test_id("add-go").click()
+    page.wait_for_function("() => /Added 1/.test(document.querySelector('[data-testid=add-msg]').textContent)")
+    job = page.ctx_app.jobs.list()[0]
+    assert (job["filename"], job["mode"], job["album_name"]) == ("Mine.png", "send", "Wallpapers")
+
+
+def test_add_needs_something(page):
+    open_page(page, "#add")
+    page.get_by_test_id("add-go").click()
+    assert "Choose a picture" in page.get_by_test_id("add-msg").inner_text()
+
+
+# -- settings
+def test_settings_show_and_save(page):
+    open_page(page, "#settings")
+    assert page.get_by_test_id("downscaler").input_value() == "lanczos3"
+    assert page.get_by_test_id("output-format").input_value() == "webp"
+    assert page.get_by_test_id("webp-q").input_value() == "90"
+    assert page.get_by_test_id("immich-key").input_value().startswith("•")
+    page.get_by_test_id("downscaler").select_option("area")
+    page.get_by_test_id("webp-q").fill("85")
+    page.get_by_test_id("save").click()
+    page.wait_for_function("() => document.querySelector('[data-testid=save-msg]').textContent === 'Saved.'")
+    s = page.ctx_app.settings.get()
+    assert s["downscaler"] == "area" and s["webp_quality"] == 85 and s["immich_key"] == "test-immich-key"
+
+
+def test_settings_error_is_shown(page):
+    open_page(page, "#settings")
+    page.locator('[data-key="min_mp"]').fill("40")
+    page.get_by_test_id("save").click()
+    page.wait_for_function("() => document.querySelector('[data-testid=save-msg]').classList.contains('is-bad')")
+    assert page.ctx_app.settings.get("min_mp") == 30
+
+
+def test_immich_test_button(page):
+    open_page(page, "#settings")
+    page.get_by_test_id("immich-test").click()
+    page.wait_for_function("() => /Connected/.test(document.querySelector('[data-testid=immich-msg]').textContent)")
+    assert "2 albums" in page.get_by_test_id("immich-msg").inner_text()
+
+
+# -- Topaz
+def test_topaz_model_lists(page):
+    open_page(page, "#topaz")
+    fam, model = page.get_by_test_id("family"), page.get_by_test_id("model")
+    assert fam.input_value() == "Wonder" and model.input_value() == "Wonder 4"
+    assert [o.inner_text() for o in model.locator("option").all()] == ["Wonder 4", "Wonder 3.5", "Wonder 3"]
+    fam.select_option("Bloom 2")
+    page.wait_for_function("() => document.querySelector('[data-testid=model]').value === 'Bloom 2'")
+    page.wait_for_timeout(400)
+    assert page.ctx_app.settings.get("topaz_family") == "Bloom 2"
+    fam.select_option("Wonder")
+    model.select_option("Wonder 3.5")
+    page.wait_for_timeout(400)
+    assert page.ctx_app.settings.get("topaz_model") == "Wonder 3.5"
+
+
+def test_topaz_sign_in_link(page):
+    open_page(page, "#topaz")
+    assert page.get_by_test_id("topaz-view").get_attribute("href") == "/vnc/"
+
+
+# -- devices
+def test_token_hidden_then_shown_then_renewed(page):
+    open_page(page, "#devices")
+    t = page.get_by_test_id("token")
+    real = page.ctx_app.settings.get("capture_token")
+    assert t.get_attribute("type") == "password" and t.input_value() != real
+    page.get_by_test_id("token-show").click()
+    page.wait_for_function("() => document.querySelector('[data-testid=token]').type === 'text'")
+    assert t.input_value() == real
+    page.get_by_test_id("token-new").click()
+    page.get_by_test_id("dialog").wait_for(state="visible")
+    assert t.input_value() == page.ctx_app.settings.get("capture_token") != real
+
+
+# -- looks
+def no_overflow(page):
+    return page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth + 1")
+
+
+@pytest.mark.parametrize("w,h,name", [(1280, 900, "desktop"), (390, 844, "phone")])
+@pytest.mark.parametrize("tab", ["queue", "add", "topaz", "settings", "devices"])
+def test_layout_fits(page, w, h, name, tab):
+    seed(page.ctx_app)
+    page.set_viewport_size({"width": w, "height": h})
+    open_page(page, "#" + tab)
+    assert no_overflow(page), "page is wider than the screen"
+    for b in page.locator(".fs-pane.is-on button:visible, .fs-tab").all():
+        box = b.bounding_box()
+        assert box and box["x"] >= 0 and box["x"] + box["width"] <= w + 1, b.inner_text()
+        assert box["height"] >= 24                                       # big enough to tap
+    os.makedirs(SHOTS, exist_ok=True)
+    page.screenshot(path=os.path.join(SHOTS, "%s-%s.png" % (name, tab)), full_page=True)
+
+
+def test_colours_and_type(page):
+    open_page(page, "#settings")
+    gold = page.get_by_test_id("save").evaluate("e => getComputedStyle(e).backgroundColor")
+    assert gold == "rgb(255, 209, 102)"
+    bg = page.evaluate("() => getComputedStyle(document.body).backgroundColor")
+    assert bg == "rgb(14, 15, 19)"
+    assert page.locator(".fs-card").first.evaluate("e => getComputedStyle(e).borderRadius") == "16px"
+
+
+def compare(shot, name):
+    os.makedirs(BASE, exist_ok=True)
+    ref = os.path.join(BASE, name)
+    if os.environ.get("UPDATE_BASELINES") or not os.path.exists(ref):
+        Image.open(shot).save(ref)
+        return None
+    a, b = Image.open(shot).convert("RGB"), Image.open(ref).convert("RGB")
+    if a.size != b.size:
+        return 100.0
+    diff = ImageChops.difference(a, b)
+    return sum(ImageStat.Stat(diff).mean) / 3 / 255 * 100
+
+
+@pytest.mark.parametrize("w,h,name", [(1280, 900, "desktop"), (390, 844, "phone")])
+def test_looks_unchanged(page, w, h, name):
+    ids = seed(page.ctx_app)
+    for j in ids.values():                       # fixed times so the picture is the same every run
+        page.ctx_app.jobs.update(j, created=1, updated=1)
+    page.set_viewport_size({"width": w, "height": h})
+    open_page(page)
+    page.evaluate("() => { document.querySelector('[data-testid=version]').textContent = 'v0.0.0'; }")
+    os.makedirs(SHOTS, exist_ok=True)
+    shot = os.path.join(SHOTS, "look-%s.png" % name)
+    page.screenshot(path=shot, full_page=True, animations="disabled")
+    d = compare(shot, "look-%s.png" % name)
+    assert d is None or d < 1.5, "the %s queue looks different from the saved picture (%.2f%%)" % (name, d)
+
+
+def test_open_topaz_browser_asks_worker_and_opens_tab(page):
+    open_page(page, "#topaz")
+    with page.context.expect_page() as newtab:
+        page.get_by_test_id("topaz-view").click()
+    assert newtab.value.url.endswith("/vnc/")
+    page.wait_for_timeout(300)
+    assert "open_signin" in page.ctx_app.pipeline.commands

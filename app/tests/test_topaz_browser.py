@@ -1,0 +1,99 @@
+"""The real Topaz driver (a real Chromium) against the Topaz stand-in, laid out like the real page."""
+
+import random
+import time
+
+import pytest
+from PIL import Image
+
+from fotoscale.topaz import NotSignedIn, TopazDriver, TopazError
+from tests.conftest import BROWSER, picture
+
+
+@pytest.fixture
+def driver(topaz_site, data_dir):
+    d = TopazDriver(data_dir, topaz_site.url, delay=(0.1, 0.15), headless=True, browser_path=BROWSER,
+                    rng=random.Random(7))
+    yield d
+    d.stop()
+
+
+def wait_done(driver, run, limit=20):
+    for _ in range(limit):
+        st = driver.check(run)
+        if st["state"] == "done":
+            return st
+        time.sleep(0.4)
+    raise AssertionError("run never finished")
+
+
+def test_signed_in(driver, topaz_site):
+    assert driver.signed_in() is True
+    topaz_site.signed_in = False
+    assert driver.signed_in() is False
+
+
+def test_one_picture_one_run(driver, topaz_site, tmp_path):
+    src = picture(tmp_path / "down.png", 400, 250)
+    run = driver.submit(src, 4, "Wonder", "Wonder 4")
+    assert "/run/" in run
+    r = list(topaz_site.runs.values())[0]
+    assert (r["family"], r["model"], r["scale"], r["size"]) == ("Wonder", "Wonder 4", 4, (400, 250))
+    assert driver.check(run)["state"] in ("processing", "done")
+    wait_done(driver, run)
+    out = driver.download(run, str(tmp_path))
+    with Image.open(out) as im:
+        assert im.size == (1600, 1000)
+
+
+def test_other_model_version_and_scale(driver, topaz_site, tmp_path):
+    driver.submit(picture(tmp_path / "a.png", 300, 200), 6, "Bloom 2", "Bloom 1")
+    r = list(topaz_site.runs.values())[0]
+    assert (r["family"], r["model"], r["scale"]) == ("Bloom 2", "Bloom 1", 6)
+
+
+def test_wonder_versions(driver, topaz_site, tmp_path):
+    for i, v in enumerate(["Wonder 3.5", "Wonder 3"]):
+        driver.submit(picture(tmp_path / ("w%d.png" % i), 300, 200), 2, "Wonder", v)
+    assert [r["model"] for r in topaz_site.runs.values()] == ["Wonder 3.5", "Wonder 3"]
+
+
+def test_model_under_more(driver, topaz_site, tmp_path):
+    driver.submit(picture(tmp_path / "a.png", 300, 200), 2, "Recover", "Recover 2")
+    r = list(topaz_site.runs.values())[0]
+    assert (r["family"], r["model"]) == ("Recover", "Recover 2")
+
+
+def test_unknown_model_is_a_clear_error(driver, tmp_path):
+    with pytest.raises(TopazError) as e:
+        driver.submit(picture(tmp_path / "a.png", 300, 200), 2, "Wonder", "Wonder 9")
+    assert "Wonder 9" in str(e.value)
+
+
+def test_reads_models_from_page(driver):
+    m = driver.models()
+    assert m["Wonder"] == ["Wonder 4", "Wonder 3.5", "Wonder 3"]
+    assert m["Bloom 2"] == ["Bloom 2", "Bloom 1"]
+    assert "Standard Upscaler" in m and "More +" not in m
+
+
+def test_signed_out_is_reported(driver, topaz_site, tmp_path):
+    topaz_site.signed_in = False
+    with pytest.raises(NotSignedIn):
+        driver.submit(picture(tmp_path / "a.png", 300, 200), 2, "Wonder", "Wonder 4")
+
+
+def test_acts_like_a_person(driver, topaz_site, tmp_path):
+    """Every click is a real (trusted) mouse click inside the button, reached by a mouse movement,
+    with pauses between steps: no instant, script-made clicks."""
+    driver.submit(picture(tmp_path / "a.png", 300, 200), 4, "Bloom 2", "Bloom 1")
+    time.sleep(0.5)
+    # the page itself opens the file picker with a script click on its hidden <input>: that one is the page's, not ours
+    clicks = [c for c in topaz_site.clicks if c.get("tag") != "INPUT"]
+    assert len(clicks) >= 5
+    assert all(c["trusted"] for c in clicks)
+    assert all(c["inside"] for c in clicks)
+    assert all(c["moves"] >= 10 for c in clicks), [c["moves"] for c in clicks]
+    gaps = [b["at"] - a["at"] for a, b in zip(clicks, clicks[1:])]
+    assert min(gaps) >= 100                                   # at least the shortest pause (ms)
+    assert len(set(round(g, -1) for g in gaps)) > 1           # and not a fixed rhythm

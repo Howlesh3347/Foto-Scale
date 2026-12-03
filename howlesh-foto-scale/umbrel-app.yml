@@ -1,0 +1,28 @@
+manifestVersion: 1
+id: howlesh-foto-scale
+category: files
+name: Foto Scale
+version: "0.1.0"
+tagline: Send artwork to Immich, upscale it with Topaz and optimise it
+description: >-
+  Foto Scale takes pictures you send from your browser or phone and puts them in Immich.
+  "Download and Send" stores the picture as it is. "Download and Process" shrinks it just
+  enough for Topaz to upscale it into the 30-32 megapixel range (2x, 4x or 6x), runs it
+  through the Topaz web app one picture at a time, saves the result as WebP and stacks it
+  with the original. Each step shows as a tag in Immich: Downloaded, Downscaled, Upscaled,
+  Finished.
+releaseNotes: >-
+  First version.
+developer: Howlesh
+website: https://github.com/Howlesh3347/Foto-Scale
+dependencies:
+  - immich
+repo: https://github.com/Howlesh3347/Foto-Scale
+support: https://github.com/Howlesh3347/Foto-Scale/issues
+port: 8765
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+submitter: Howlesh
+submission: https://github.com/Howlesh3347/Foto-Scale

@@ -1,0 +1,114 @@
+"""Jobs, kept in SQLite (<data>/jobs.db)."""
+
+import json
+import os
+import sqlite3
+import threading
+import time
+
+# the order a job moves through; "send" jobs go queued -> finished
+STATES = ["queued", "downloaded", "downscaled", "upscaling", "upscaled", "finished", "failed"]
+ACTIVE = ["queued", "downloaded", "downscaled", "upscaling", "upscaled"]
+
+COLUMNS = {
+    "mode": "TEXT", "album_id": "TEXT", "album_name": "TEXT", "source_url": "TEXT", "page_url": "TEXT",
+    "filename": "TEXT", "state": "TEXT", "note": "TEXT", "error": "TEXT", "attempts": "INTEGER DEFAULT 0",
+    "next_try": "REAL DEFAULT 0", "orig_asset": "TEXT", "final_asset": "TEXT", "width": "INTEGER",
+    "height": "INTEGER", "factor": "INTEGER", "tw": "INTEGER", "th": "INTEGER", "skip_topaz": "INTEGER DEFAULT 0",
+    "topaz_run": "TEXT", "fmt": "TEXT", "alpha": "INTEGER DEFAULT 0", "taken": "TEXT", "created": "REAL",
+    "updated": "REAL", "finished": "REAL", "model": "TEXT",
+}
+
+
+class Jobs:
+    def __init__(self, data_dir):
+        self.path = os.path.join(data_dir, "jobs.db")
+        self.lock = threading.RLock()
+        self.conn = sqlite3.connect(self.path, check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        with self.lock:
+            self.conn.execute("CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT)")
+            have = {r[1] for r in self.conn.execute("PRAGMA table_info(jobs)")}
+            for col, typ in COLUMNS.items():          # new columns are added in place, old data is kept
+                if col not in have:
+                    self.conn.execute("ALTER TABLE jobs ADD COLUMN %s %s" % (col, typ))
+            self.conn.execute("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                              "job INTEGER, at REAL, text TEXT)")
+            self.conn.commit()
+
+    def add(self, **f):
+        f = {k: v for k, v in f.items() if k in COLUMNS}
+        now = time.time()
+        f.setdefault("state", "queued")
+        f["created"] = f["updated"] = now
+        with self.lock:
+            cur = self.conn.execute("INSERT INTO jobs (%s) VALUES (%s)" % (",".join(f), ",".join("?" * len(f))),
+                                    list(f.values()))
+            self.conn.commit()
+            jid = cur.lastrowid
+        self.event(jid, "Added (%s)" % f.get("mode", "?"))
+        return jid
+
+    def get(self, jid):
+        with self.lock:
+            r = self.conn.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        return dict(r) if r else None
+
+    def update(self, jid, **f):
+        f = {k: v for k, v in f.items() if k in COLUMNS}
+        if not f:
+            return
+        f["updated"] = time.time()
+        with self.lock:
+            self.conn.execute("UPDATE jobs SET %s WHERE id=?" % ",".join("%s=?" % k for k in f), list(f.values()) + [jid])
+            self.conn.commit()
+
+    def delete(self, jid):
+        with self.lock:
+            self.conn.execute("DELETE FROM jobs WHERE id=?", (jid,))
+            self.conn.execute("DELETE FROM events WHERE job=?", (jid,))
+            self.conn.commit()
+
+    def list(self, limit=100, states=None):
+        q, args = "SELECT * FROM jobs", []
+        if states:
+            q += " WHERE state IN (%s)" % ",".join("?" * len(states))
+            args += list(states)
+        q += " ORDER BY id DESC LIMIT ?"
+        with self.lock:
+            return [dict(r) for r in self.conn.execute(q, args + [limit])]
+
+    def ready(self, state, now=None):
+        """Jobs in `state` whose retry wait is over, oldest first."""
+        with self.lock:
+            return [dict(r) for r in self.conn.execute(
+                "SELECT * FROM jobs WHERE state=? AND next_try<=? ORDER BY id", (state, now or time.time()))]
+
+    def count(self, state):
+        with self.lock:
+            return self.conn.execute("SELECT COUNT(*) FROM jobs WHERE state=?", (state,)).fetchone()[0]
+
+    def counts(self):
+        with self.lock:
+            rows = self.conn.execute("SELECT state, COUNT(*) FROM jobs GROUP BY state").fetchall()
+        out = {s: 0 for s in STATES}
+        out.update({r[0]: r[1] for r in rows})
+        return out
+
+    def event(self, jid, text):
+        with self.lock:
+            self.conn.execute("INSERT INTO events (job, at, text) VALUES (?,?,?)", (jid, time.time(), str(text)[:500]))
+            self.conn.commit()
+
+    def events(self, jid, limit=50):
+        with self.lock:
+            return [dict(r) for r in self.conn.execute(
+                "SELECT at, text FROM events WHERE job=? ORDER BY id DESC LIMIT ?", (jid, limit))]
+
+    def close(self):
+        with self.lock:
+            self.conn.close()
+
+
+def to_json(job):
+    return json.loads(json.dumps(job, default=str))

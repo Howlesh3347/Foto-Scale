@@ -1,0 +1,21 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: howlesh-foto-scale_web_1
+      APP_PORT: 8765
+      # the browser extension and the phone share sheet use a Foto Scale token instead of the Umbrel login
+      PROXY_AUTH_WHITELIST: "/api/ext/*"
+
+  web:
+    image: ghcr.io/howlesh3347/foto-scale:0.1.0
+    restart: on-failure
+    stop_grace_period: 30s
+    shm_size: "1gb"
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+    environment:
+      FOTOSCALE_DATA: /data
+      FOTOSCALE_PORT: 8765
+      TZ: Asia/Karachi

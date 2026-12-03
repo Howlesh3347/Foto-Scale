@@ -1,0 +1,309 @@
+"""Driving the Topaz web app the way a person does, one picture per run.
+
+The steps follow the page exactly as a person uses it:
+  New -> model tab (Wonder, Bloom 2, ...; others under More) -> version chip (Wonder 4 ...) -> scale chip (2x/4x/6x)
+  -> Upload (file picker) -> send -> wait for "1 of 1 enhanced" -> Download.
+Every click moves the mouse to a random point inside the button along a curved path, and there are short,
+varying pauses between steps. Text on the page, not its internal code, is used to find things, so small
+redesigns don't break it. All page wording lives in WORDS so it is easy to adjust.
+"""
+
+import math
+import os
+import random
+import re
+import time
+
+WORDS = {
+    "new": "New",
+    "more": "More",
+    "upload": "Upload",
+    "select_model": "Select model",
+    "scale": "Scale",
+    "attached": re.compile(r"\b1 image attached\b", re.I),
+    "enhanced": re.compile(r"(\d+)\s+of\s+(\d+)\s+enhanced", re.I),
+    "percent": re.compile(r"(\d{1,3})\s*%"),
+    "failed": re.compile(r"\b(failed|error)\b", re.I),
+    "download": "Download",
+    "signin": re.compile(r"\b(log ?in|sign ?in)\b", re.I),
+}
+
+
+class TopazError(Exception):
+    pass
+
+
+class NotSignedIn(TopazError):
+    pass
+
+
+class Human:
+    """Pauses and mouse movement with a person's rhythm."""
+
+    def __init__(self, page, delay=(0.6, 2.2), rng=None):
+        self.page = page
+        self.lo, self.hi = delay
+        self.rng = rng or random.Random()
+        self.x, self.y = 400.0, 300.0
+
+    def pause(self, scale=1.0):
+        # mostly short, sometimes a bit longer, like reading the page
+        t = self.rng.uniform(self.lo, self.hi) * scale
+        if self.rng.random() < 0.12:
+            t += self.rng.uniform(0.5, 1.8) * scale
+        time.sleep(t)
+        return t
+
+    def move_to(self, x, y):
+        steps = self.rng.randint(14, 28)
+        cx = (self.x + x) / 2 + self.rng.uniform(-80, 80)
+        cy = (self.y + y) / 2 + self.rng.uniform(-60, 60)
+        for i in range(1, steps + 1):
+            t = i / steps
+            t = t * t * (3 - 2 * t)                     # ease in and out
+            px = (1 - t) ** 2 * self.x + 2 * (1 - t) * t * cx + t * t * x
+            py = (1 - t) ** 2 * self.y + 2 * (1 - t) * t * cy + t * t * y
+            self.page.mouse.move(px, py)
+            time.sleep(self.rng.uniform(0.004, 0.02))
+        self.x, self.y = x, y
+
+    def click(self, locator, timeout=20000):
+        locator.wait_for(state="visible", timeout=timeout)
+        locator.scroll_into_view_if_needed(timeout=timeout)
+        box = locator.bounding_box()
+        if not box:
+            raise TopazError("button has no position on the page")
+        x = box["x"] + box["width"] * self.rng.uniform(0.3, 0.7)
+        y = box["y"] + box["height"] * self.rng.uniform(0.35, 0.65)
+        self.move_to(x, y)
+        time.sleep(self.rng.uniform(0.05, 0.25))
+        self.page.mouse.down()
+        time.sleep(self.rng.uniform(0.04, 0.12))
+        self.page.mouse.up()
+        self.pause(0.6)
+
+    def glance(self):
+        """A small idle mouse drift, like someone looking at the page."""
+        self.move_to(self.x + self.rng.uniform(-120, 120), max(5, self.y + self.rng.uniform(-80, 80)))
+
+
+class TopazDriver:
+    """One browser, signed in once and kept in <data>/browser. Methods must be called from one thread."""
+
+    def __init__(self, data_dir, url, delay=(0.6, 2.2), headless=None, browser_path=None, rng=None):
+        self.data_dir = data_dir
+        self.url = url
+        self.delay = tuple(delay)
+        self.headless = (os.environ.get("DISPLAY") is None) if headless is None else headless
+        self.browser_path = browser_path
+        self.rng = rng or random.Random()
+        self.pw = self.ctx = self.page = self.human = None
+
+    # -- browser
+    def start(self):
+        if self.ctx:
+            return
+        from playwright.sync_api import sync_playwright
+        self.pw = sync_playwright().start()
+        opts = dict(headless=self.headless, viewport={"width": 1600, "height": 960}, accept_downloads=True,
+                    locale="en-US", args=["--disable-blink-features=AutomationControlled"])
+        if self.browser_path:
+            opts["executable_path"] = self.browser_path
+        self.ctx = self.pw.chromium.launch_persistent_context(os.path.join(self.data_dir, "browser"), **opts)
+        self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
+        self.human = Human(self.page, self.delay, self.rng)
+
+    def stop(self):
+        try:
+            if self.ctx:
+                self.ctx.close()
+        finally:
+            if self.pw:
+                self.pw.stop()
+            self.pw = self.ctx = self.page = self.human = None
+
+    def _goto(self, url):
+        self.page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        try:
+            self.page.wait_for_load_state("networkidle", timeout=15000)
+        except Exception:
+            pass
+        self.human.pause(0.8)
+
+    def _text(self):
+        try:
+            return self.page.inner_text("body", timeout=10000)
+        except Exception:
+            return ""
+
+    def signed_in(self):
+        self.start()
+        self._goto(self.url)
+        return self.page.get_by_text(WORDS["new"], exact=True).count() > 0 and \
+            self.page.get_by_text(WORDS["upload"], exact=True).count() + \
+            self.page.get_by_role("button", name=WORDS["new"]).count() + \
+            self.page.get_by_role("link", name=WORDS["new"]).count() > 0
+
+    # -- reading the model list
+    def models(self):
+        """{family: [versions]} as the page shows them right now."""
+        self.start()
+        self._open_new()
+        out = {}
+        tabs = self._family_tabs()
+        for name in tabs:
+            self.human.click(self._tab(name))
+            chip = self._version_chip()
+            versions = []
+            if chip is not None:
+                self.human.click(chip)
+                pop = self._popover(WORDS["select_model"])
+                if pop is not None:
+                    versions = [t.strip() for t in pop.get_by_role("button").all_inner_texts() if t.strip()]
+                self.page.keyboard.press("Escape")
+                self.human.pause(0.4)
+            out[name] = versions or [name]
+        return out
+
+    def _family_tabs(self):
+        """The model tabs: the buttons in the row that ends with "More"."""
+        more = self.page.get_by_role("button", name=re.compile(r"^\s*%s\b" % WORDS["more"]))
+        if more.count() == 0:
+            return ["Wonder", "Bloom 2"]
+        row = more.first.locator("xpath=..")
+        names = [t.strip() for t in row.get_by_role("button").all_inner_texts()]
+        return [n for n in names if n and not n.startswith(WORDS["more"])] or ["Wonder", "Bloom 2"]
+
+    # -- the steps
+    def _open_new(self):
+        self._goto(self.url)
+        if WORDS["signin"].search(self._text()) and self.page.get_by_text(WORDS["new"], exact=True).count() == 0:
+            raise NotSignedIn("Topaz is not signed in: open Foto Scale > Topaz and sign in once")
+        new = self.page.get_by_role("link", name=WORDS["new"], exact=True)
+        if new.count() == 0:
+            new = self.page.get_by_text(WORDS["new"], exact=True)
+        self.human.click(new.first)
+
+    def _tab(self, family):
+        t = self.page.get_by_role("button", name=family, exact=True)
+        return t.first if t.count() else self.page.get_by_text(family, exact=True).first
+
+    def _popover(self, heading):
+        h = self.page.get_by_text(heading, exact=True)
+        if h.count() == 0:
+            return None
+        return h.first.locator("xpath=ancestor::*[.//button][1]")
+
+    def _chips(self):
+        """(scale chip, model chip) under the picture area: the scale chip shows only a number (1, 2, 4, 6)
+        and the model chip is the button right after it."""
+        buttons = self.page.get_by_role("button")
+        for i in range(buttons.count()):
+            b = buttons.nth(i)
+            try:
+                if re.fullmatch(r"\s*\d\s*", b.inner_text(timeout=1000) or "") and b.is_visible():
+                    nxt = b.locator("xpath=following-sibling::*[self::button or .//button][1]")
+                    return b, (nxt.first if nxt.count() else None)
+            except Exception:
+                continue
+        return None, None
+
+    def _version_chip(self):
+        return self._chips()[1]
+
+    def _scale_chip(self):
+        return self._chips()[0]
+
+    def choose_model(self, family, model):
+        tab = self._tab(family)
+        if tab.count() == 0:                          # not on the main row: it lives under More
+            self.human.click(self.page.get_by_text(WORDS["more"], exact=False).first)
+            tab = self.page.get_by_text(family, exact=True).first
+        self.human.click(tab)
+        chip = self._version_chip()
+        if chip is not None and (chip.inner_text() or "").strip() != model:
+            self.human.click(chip)
+            pop = self._popover(WORDS["select_model"])
+            if pop is None:
+                raise TopazError("the model list did not open")
+            opt = pop.get_by_role("button", name=model, exact=True)
+            if opt.count() == 0:
+                raise TopazError("Topaz has no model called %s under %s" % (model, family))
+            self.human.click(opt.first)
+
+    def choose_scale(self, factor):
+        chip = self._scale_chip()
+        if chip is None:
+            raise TopazError("scale button not found")
+        if (chip.inner_text() or "").strip() == str(factor):
+            return
+        self.human.click(chip)
+        pop = self._popover(WORDS["scale"])
+        if pop is None:
+            raise TopazError("the scale list did not open")
+        self.human.click(pop.get_by_text("%dx" % factor, exact=True).first)
+
+    def submit(self, path, factor, family="Wonder", model="Wonder 4"):
+        """Start one run for one picture. Returns the run's address, used to check on it later."""
+        self.start()
+        self._open_new()
+        self.choose_model(family, model)
+        self.choose_scale(factor)
+        with self.page.expect_file_chooser(timeout=20000) as fc:
+            self.human.click(self.page.get_by_role("button", name=WORDS["upload"]).first)
+        self.human.pause(0.7)                        # picking the file in the dialog
+        fc.value.set_files(path)
+        self.page.get_by_text(WORDS["attached"]).first.wait_for(timeout=120000)
+        self.human.pause()
+        before = self.page.url
+        hint = self.page.get_by_text(re.compile(r"ctrl\s*\+\s*enter", re.I))
+        send = hint.first.locator("xpath=following::button[1]") if hint.count() else hint
+        if hint.count() and send.count():
+            self.human.click(send.first)
+        else:
+            self.page.keyboard.press("Control+Enter")
+        self.page.wait_for_function("u => location.href !== u", arg=before, timeout=60000)
+        self.page.get_by_text(WORDS["enhanced"]).first.wait_for(timeout=60000)
+        self.human.pause(0.5)
+        return self.page.url
+
+    def check(self, run_url):
+        """{'state': 'processing'|'done'|'failed', 'percent': int|None}"""
+        self.start()
+        if self.page.url != run_url:
+            self._goto(run_url)
+        else:
+            self.human.glance()
+        text = self._text()
+        m = WORDS["enhanced"].search(text)
+        if m and int(m.group(1)) >= int(m.group(2)) > 0:
+            return {"state": "done", "percent": 100}
+        if WORDS["failed"].search(text) and not m:
+            return {"state": "failed", "percent": None}
+        p = WORDS["percent"].search(text)
+        return {"state": "processing", "percent": int(p.group(1)) if p else None}
+
+    def download(self, run_url, dst_dir):
+        self.start()
+        if self.page.url != run_url:
+            self._goto(run_url)
+        btn = self.page.get_by_role("button", name=WORDS["download"], exact=True)
+        if btn.count() == 0:
+            btn = self.page.get_by_text(WORDS["download"], exact=True)
+        with self.page.expect_download(timeout=180000) as dl:
+            self.human.click(btn.first)
+        d = dl.value
+        dst = os.path.join(dst_dir, "topaz-" + (d.suggested_filename or "result.png"))
+        d.save_as(dst)
+        self.human.pause(0.6)
+        return dst
+
+
+def human_gap(rng=None, lo=4.0, hi=14.0):
+    """Seconds to wait before starting the next run (a person does not start runs back to back)."""
+    r = rng or random
+    return r.uniform(lo, hi)
+
+
+def ease(t):
+    return 0.5 - math.cos(math.pi * t) / 2

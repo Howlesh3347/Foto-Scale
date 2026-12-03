@@ -1,0 +1,313 @@
+"""The web page and API.
+
+Behind the Umbrel login (the app proxy):  /  /api/*
+With a Foto Scale token instead (browser extension, phone share sheet; whitelisted in docker-compose.yml):
+  /api/ext/ping  /api/ext/albums  /api/ext/capture
+"""
+
+import asyncio
+import hmac
+import os
+import time
+
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from starlette.routing import Mount, Route, WebSocketRoute
+from starlette.staticfiles import StaticFiles
+
+from . import VERSION
+from .config import DOWNSCALERS, OUTPUT_FORMATS, SettingsError
+from .db import ACTIVE, STATES, to_json
+from .immich import ImmichError
+from .pipeline import safe_name
+
+STATIC = os.path.join(os.path.dirname(__file__), "static")
+MAX_UPLOAD = 200 * 1024 * 1024
+
+
+def err(msg, status=400):
+    return JSONResponse({"error": msg}, status_code=status)
+
+
+def create_app(ctx):
+    """ctx: object with .settings, .jobs, .pipeline, .data_dir"""
+    albums_cache = {"at": 0, "list": [], "error": ""}
+
+    def get_albums(force=False):
+        if force or time.time() - albums_cache["at"] > 60:
+            try:
+                albums_cache.update(list=ctx.pipeline.immich().albums(), error="", at=time.time())
+            except ImmichError as e:
+                albums_cache.update(error=str(e), at=time.time())
+        return albums_cache
+
+    def token_ok(request):
+        tok = request.headers.get("x-foto-scale-token") or request.query_params.get("token") or ""
+        return bool(tok) and hmac.compare_digest(tok, ctx.settings.get("capture_token"))
+
+    async def new_job(request, mode, album_id, filename, url, page_url, data=None):
+        if mode not in ("send", "process"):
+            return err("mode must be send or process")
+        if not data and not url:
+            return err("send a picture or a link to one")
+        if url and not str(url).startswith(("http://", "https://")):
+            return err("the link must start with http:// or https://")
+        album_name = ""
+        if album_id:
+            match = [a for a in get_albums()["list"] if a["id"] == album_id]
+            if not match:
+                match = [a for a in get_albums(force=True)["list"] if a["id"] == album_id]
+            if not match:
+                return err("no album with that id", 404)
+            album_name = match[0]["name"]
+        jid = ctx.jobs.add(mode=mode, album_id=album_id or None, album_name=album_name, source_url=url or None,
+                           page_url=page_url or None, filename=safe_name(filename) if filename else None)
+        if data:
+            d = ctx.pipeline.dir_for({"id": jid})
+            with open(os.path.join(d, "original"), "wb") as f:
+                f.write(data)
+        ctx.pipeline.wake.set()
+        return JSONResponse({"ok": True, "job": jid, "album": album_name or None}, status_code=201)
+
+    async def read_capture(request):
+        ctype = request.headers.get("content-type", "")
+        if ctype.startswith("multipart/form-data"):
+            form = await request.form(max_part_size=MAX_UPLOAD)
+            f = form.get("file")
+            data = await f.read() if f is not None and hasattr(f, "read") else None
+            name = form.get("filename") or (getattr(f, "filename", None) if f is not None else None)
+            return (form.get("mode"), form.get("album") or "", name, form.get("url"), form.get("page"), data)
+        try:
+            j = await request.json()
+        except Exception:
+            return None
+        return (j.get("mode"), j.get("album") or "", j.get("filename"), j.get("url"), j.get("page"), None)
+
+    # -- token routes
+    async def ext_ping(request):
+        if not token_ok(request):
+            return err("wrong or missing token", 401)
+        return JSONResponse({"ok": True, "app": "Foto Scale", "version": VERSION})
+
+    async def ext_albums(request):
+        if not token_ok(request):
+            return err("wrong or missing token", 401)
+        a = get_albums()
+        return JSONResponse({"albums": a["list"], "error": a["error"] or None})
+
+    async def ext_capture(request):
+        if not token_ok(request):
+            return err("wrong or missing token", 401)
+        args = await read_capture(request)
+        if args is None:
+            return err("send JSON or a form")
+        return await new_job(request, *args)
+
+    # -- page routes (Umbrel login)
+    async def index(request):
+        return FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-cache"})
+
+    async def health(request):
+        return JSONResponse({"ok": True, "version": VERSION})
+
+    async def status(request):
+        s = ctx.settings.public()
+        return JSONResponse({
+            "version": VERSION, "counts": ctx.jobs.counts(), "states": STATES, "active": ACTIVE,
+            "jobs": [to_json(j) for j in ctx.jobs.list(int(request.query_params.get("limit", 60)))],
+            "topaz": ctx.pipeline.topaz_state, "paused": s["paused"],
+            "immich_ready": bool(ctx.settings.get("immich_key")),
+        })
+
+    async def job_detail(request):
+        j = ctx.jobs.get(int(request.path_params["jid"]))
+        if not j:
+            return err("no such job", 404)
+        j = to_json(j)
+        j["events"] = ctx.jobs.events(j["id"])
+        return JSONResponse(j)
+
+    async def job_retry(request):
+        jid = int(request.path_params["jid"])
+        j = ctx.jobs.get(jid)
+        if not j:
+            return err("no such job", 404)
+        if j["state"] != "failed":
+            return err("only failed jobs can be retried")
+        # carry on from the last step that finished
+        back = "queued"
+        if j.get("orig_asset"):
+            back = "downloaded"
+            d = os.path.join(ctx.pipeline.work, str(jid))
+            if os.path.exists(os.path.join(d, "upscaled")):
+                back = "upscaled"
+            elif os.path.exists(os.path.join(d, "downscaled.png")):
+                back = "downscaled"
+            if not os.path.exists(os.path.join(d, "original")):
+                os.makedirs(d, exist_ok=True)
+                try:
+                    ctx.pipeline.immich().download(j["orig_asset"], os.path.join(d, "original"))
+                except ImmichError as e:
+                    return err(str(e), 502)
+        ctx.jobs.update(jid, state=back, attempts=0, error="", next_try=0)
+        ctx.jobs.event(jid, "Retry from: " + back)
+        ctx.pipeline.wake.set()
+        return JSONResponse({"ok": True, "state": back})
+
+    async def job_delete(request):
+        jid = int(request.path_params["jid"])
+        j = ctx.jobs.get(jid)
+        if not j:
+            return err("no such job", 404)
+        if j["state"] == "upscaling":
+            return err("this picture is in Topaz right now; wait for it to finish")
+        ctx.pipeline.cleanup(j)
+        ctx.jobs.delete(jid)
+        return JSONResponse({"ok": True})
+
+    async def upload(request):
+        args = await read_capture(request)
+        if args is None:
+            return err("send a form")
+        return await new_job(request, *args)
+
+    async def settings_get(request):
+        return JSONResponse({"settings": ctx.settings.public(), "downscalers": DOWNSCALERS,
+                             "output_formats": OUTPUT_FORMATS})
+
+    async def settings_put(request):
+        try:
+            body = await request.json()
+            ctx.settings.update(body if isinstance(body, dict) else {})
+        except SettingsError as e:
+            return err(str(e))
+        except ValueError:
+            return err("send JSON")
+        ctx.pipeline.wake.set()
+        return JSONResponse({"ok": True, "settings": ctx.settings.public()})
+
+    async def settings_token(request):
+        return JSONResponse({"ok": True, "token": ctx.settings.new_token()})
+
+    async def albums(request):
+        a = get_albums(force=request.query_params.get("refresh") == "1")
+        return JSONResponse({"albums": a["list"], "error": a["error"] or None})
+
+    async def immich_test(request):
+        try:
+            ctx.pipeline.immich().ping()
+            n = len(get_albums(force=True)["list"])
+        except ImmichError as e:
+            return JSONResponse({"ok": False, "error": str(e)})
+        return JSONResponse({"ok": True, "albums": n})
+
+    async def topaz_cmd(request):
+        name = request.path_params["cmd"]
+        if name not in ("signin_check", "refresh_models", "open_signin"):
+            return err("unknown command", 404)
+        ctx.pipeline.command(name)
+        return JSONResponse({"ok": True})
+
+    async def capture_token(request):
+        return JSONResponse({"token": ctx.settings.get("capture_token")})
+
+    novnc = os.environ.get("FOTOSCALE_NOVNC", "/usr/share/novnc")
+    have_vnc = os.path.exists(os.path.join(novnc, "vnc.html"))
+
+    async def vnc_index(request):
+        if not have_vnc:
+            return HTMLResponse("<p style='font-family:system-ui'>The Topaz browser view is only available inside the "
+                                "Foto Scale app on your Umbrel.</p>", status_code=404)
+        return RedirectResponse("/vnc/vnc.html?path=vnc/websockify&autoconnect=1&resize=scale&reconnect=1"
+                                "&show_dot=1", status_code=302)
+
+    async def vnc_ws(ws):
+        """noVNC's connection, passed to the VNC server inside the container (never reachable from outside)."""
+        try:
+            import websockets
+        except ImportError:
+            await ws.close(code=1011)
+            return
+        sub = "binary" if "binary" in (ws.scope.get("subprotocols") or []) else None
+        await ws.accept(subprotocol=sub)
+        try:
+            async with websockets.connect("ws://127.0.0.1:%s" % os.environ.get("FOTOSCALE_VNC_WS", "6080"),
+                                          subprotocols=["binary"], max_size=None, open_timeout=10) as up:
+                async def to_vnc():
+                    while True:
+                        m = await ws.receive()
+                        if m["type"] == "websocket.disconnect":
+                            return
+                        if m.get("bytes") is not None:
+                            await up.send(m["bytes"])
+                        elif m.get("text") is not None:
+                            await up.send(m["text"])
+
+                async def to_page():
+                    async for m in up:
+                        if isinstance(m, bytes):
+                            await ws.send_bytes(m)
+                        else:
+                            await ws.send_text(m)
+                tasks = [asyncio.create_task(to_vnc()), asyncio.create_task(to_page())]
+                await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for t in tasks:
+                    t.cancel()
+        except Exception:
+            pass
+        try:
+            await ws.close()
+        except Exception:
+            pass
+
+    routes = [
+        Route("/", index),
+        Route("/vnc/", vnc_index),
+        WebSocketRoute("/vnc/websockify", vnc_ws),
+        Route("/api/health", health),
+        Route("/api/status", status),
+        Route("/api/jobs/{jid:int}", job_detail),
+        Route("/api/jobs/{jid:int}/retry", job_retry, methods=["POST"]),
+        Route("/api/jobs/{jid:int}", job_delete, methods=["DELETE"]),
+        Route("/api/upload", upload, methods=["POST"]),
+        Route("/api/settings", settings_get),
+        Route("/api/settings", settings_put, methods=["PUT"]),
+        Route("/api/settings/token", settings_token, methods=["POST"]),
+        Route("/api/settings/token", capture_token),
+        Route("/api/albums", albums),
+        Route("/api/immich/test", immich_test, methods=["POST"]),
+        Route("/api/topaz/{cmd}", topaz_cmd, methods=["POST"]),
+        Route("/api/ext/ping", ext_ping),
+        Route("/api/ext/albums", ext_albums),
+        Route("/api/ext/capture", ext_capture, methods=["POST"]),
+        Mount("/static", StaticFiles(directory=STATIC), name="static"),
+    ]
+    if have_vnc:
+        routes.append(Mount("/vnc", StaticFiles(directory=novnc), name="vnc"))
+    app = Starlette(routes=routes, middleware=[Middleware(NoStore)])
+    app.state.ctx = ctx
+    return app
+
+
+class NoStore:
+    """API answers are never cached (the page polls them)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
+            return await self.app(scope, receive, send)
+
+        async def wrapped(msg):
+            if msg["type"] == "http.response.start":
+                headers = [(k, v) for k, v in msg.get("headers", []) if k.lower() != b"cache-control"]
+                headers.append((b"cache-control", b"no-store"))
+                msg = dict(msg, headers=headers)
+            await send(msg)
+        return await self.app(scope, receive, wrapped)
+
+
+def text(msg, status=200):
+    return PlainTextResponse(msg, status_code=status)

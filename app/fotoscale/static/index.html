@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foto Scale</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="fs-head">
+  <div class="fs-brand"><img src="/static/icon.svg" alt="" class="fs-logo"><span>Foto Scale</span><span class="fs-ver" data-testid="version"></span></div>
+  <nav class="fs-tabs" role="tablist">
+    <button class="fs-tab is-on" data-tab="queue" role="tab">Queue</button>
+    <button class="fs-tab" data-tab="add" role="tab">Add</button>
+    <button class="fs-tab" data-tab="topaz" role="tab">Topaz</button>
+    <button class="fs-tab" data-tab="settings" role="tab">Settings</button>
+    <button class="fs-tab" data-tab="devices" role="tab">Devices</button>
+  </nav>
+</header>
+
+<main class="fs-main">
+  <div class="fs-banner" data-testid="banner" hidden></div>
+
+  <section class="fs-pane is-on" data-pane="queue">
+    <div class="fs-counts" data-testid="counts"></div>
+    <div class="fs-row fs-row-end"><button class="fs-btn" data-testid="pause"></button></div>
+    <div class="fs-jobs" data-testid="jobs"></div>
+    <p class="fs-empty" data-testid="empty" hidden>Nothing yet. Send a picture from your browser or phone, or use Add.</p>
+  </section>
+
+  <section class="fs-pane" data-pane="add">
+    <div class="fs-card">
+      <h2>Add a picture</h2>
+      <div class="fs-drop" data-testid="drop"><input type="file" accept="image/*" data-testid="file" multiple><span>Drop pictures here or click to choose</span></div>
+      <label class="fs-label">Or a link to a picture or post
+        <input class="fs-input" data-testid="link" type="url" placeholder="https://pbs.twimg.com/media/... or https://i.pximg.net/...">
+      </label>
+      <div class="fs-grid2">
+        <label class="fs-label">What to do
+          <select class="fs-input" data-testid="mode"><option value="process">Download and Process</option><option value="send">Download and Send</option></select>
+        </label>
+        <label class="fs-label">Where
+          <select class="fs-input" data-testid="album"><option value="">Library (no album)</option></select>
+        </label>
+      </div>
+      <div class="fs-row fs-row-end"><button class="fs-btn fs-btn-gold" data-testid="add-go">Add</button></div>
+      <p class="fs-msg" data-testid="add-msg"></p>
+    </div>
+  </section>
+
+  <section class="fs-pane" data-pane="topaz">
+    <div class="fs-card">
+      <h2>Topaz</h2>
+      <p class="fs-status" data-testid="topaz-status">Not checked yet.</p>
+      <div class="fs-row"><button class="fs-btn" data-testid="topaz-check">Check sign-in</button><a class="fs-btn" data-testid="topaz-view" href="/vnc/" target="_blank" rel="noopener">Open Topaz browser to sign in</a></div>
+      <p class="fs-hint" data-testid="signin-hint">"Open Topaz browser" shows the browser Foto Scale uses, in a new tab. Sign in to Topaz there once; Foto Scale stays signed in. Then press Check sign-in.</p>
+      <div class="fs-grid2">
+        <label class="fs-label">Model
+          <select class="fs-input" data-testid="family"></select>
+        </label>
+        <label class="fs-label">Version
+          <select class="fs-input" data-testid="model"></select>
+        </label>
+      </div>
+      <div class="fs-row"><button class="fs-btn" data-testid="refresh-models">Read models from Topaz</button></div>
+      <label class="fs-label">Pictures in Topaz at once
+        <div class="fs-slider"><input type="range" min="1" max="4" step="1" data-key="max_in_flight" data-testid="inflight"><span class="fs-val"></span></div>
+      </label>
+      <p class="fs-hint">Each picture is its own Topaz run with its own scale (2x, 4x or 6x), and is downloaded as soon as it finishes.</p>
+    </div>
+  </section>
+
+  <section class="fs-pane" data-pane="settings">
+    <div class="fs-card">
+      <h2>Immich</h2>
+      <label class="fs-label">Address<input class="fs-input" data-key="immich_url" data-testid="immich-url"></label>
+      <label class="fs-label">API key<input class="fs-input" data-key="immich_key" data-testid="immich-key" type="password" autocomplete="off"></label>
+      <div class="fs-row"><button class="fs-btn" data-testid="immich-test">Test connection</button><span class="fs-msg" data-testid="immich-msg"></span></div>
+    </div>
+    <div class="fs-card">
+      <h2>Pictures</h2>
+      <div class="fs-grid2">
+        <label class="fs-label">Downscaler<select class="fs-input" data-key="downscaler" data-testid="downscaler"></select></label>
+        <label class="fs-label">Finished format<select class="fs-input" data-key="output_format" data-testid="output-format">
+          <option value="webp">WebP for everything</option><option value="match">Match the original (JPG stays JPG)</option></select></label>
+      </div>
+      <label class="fs-label">WebP quality<div class="fs-slider"><input type="range" min="50" max="100" step="1" data-key="webp_quality" data-testid="webp-q"><span class="fs-val"></span></div></label>
+      <label class="fs-label">jpegli strength (JPG only)<div class="fs-slider"><input type="range" min="0.5" max="3" step="0.1" data-key="jpegli_distance"><span class="fs-val"></span></div></label>
+      <div class="fs-grid3">
+        <label class="fs-label">Skip Topaz from (MP)<input class="fs-input" type="number" step="0.5" data-key="min_mp"></label>
+        <label class="fs-label">Aim for (MP)<input class="fs-input" type="number" step="0.5" data-key="target_mp"></label>
+        <label class="fs-label">Never above (MP)<input class="fs-input" type="number" step="0.5" data-key="max_mp"></label>
+      </div>
+      <label class="fs-check"><input type="checkbox" data-key="stack_original" data-testid="stack"> Stack the original under the finished picture</label>
+      <label class="fs-label">Tag group in Immich<input class="fs-input" data-key="tag_root"></label>
+    </div>
+    <div class="fs-row fs-row-end"><span class="fs-msg" data-testid="save-msg"></span><button class="fs-btn fs-btn-gold" data-testid="save">Save</button></div>
+  </section>
+
+  <section class="fs-pane" data-pane="devices">
+    <div class="fs-card">
+      <h2>Browser extension and phone</h2>
+      <p class="fs-hint">They use this token instead of your Umbrel login. Anyone with it can add pictures, so keep it private.</p>
+      <div class="fs-row"><input class="fs-input fs-mono" data-testid="token" readonly><button class="fs-btn" data-testid="token-show">Show</button><button class="fs-btn" data-testid="token-copy">Copy</button><button class="fs-btn fs-btn-bad" data-testid="token-new">New token</button></div>
+      <label class="fs-label">Foto Scale address<input class="fs-input fs-mono" data-testid="address" readonly></label>
+    </div>
+  </section>
+</main>
+
+<div class="fs-dialog" data-testid="dialog" hidden><div class="fs-dialog-box"><div class="fs-dialog-title"></div><div class="fs-dialog-body"></div><div class="fs-row fs-row-end"><button class="fs-btn" data-close>Close</button></div></div></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

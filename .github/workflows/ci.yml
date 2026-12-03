@@ -1,0 +1,76 @@
+name: Tests and image
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          sudo apt-get update && sudo apt-get install -y libvips42
+          pip install -r app/requirements.txt pytest requests pyyaml
+          python -m playwright install --with-deps chromium
+      - name: All tests (functions, Topaz driver, page, looks, Umbrel package)
+        env:
+          BASELINE_SET: ci
+        run: cd app && python -m pytest -q --maxfail=20
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: app/tests/screenshots/
+
+  image:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: v
+        run: echo "version=$(python3 -c 'import re;print(re.search(r"VERSION = \"([^\"]+)\"", open("app/fotoscale/__init__.py").read()).group(1))')" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: app
+          load: true
+          tags: foto-scale:test
+      - name: Smoke test the container
+        run: |
+          docker run -d --name fs -p 8765:8765 foto-scale:test
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8765/api/health && break; sleep 2; done
+          curl -fs http://127.0.0.1:8765/api/health | grep -q '"ok":true'
+          curl -fs http://127.0.0.1:8765/ | grep -q "Foto Scale"
+          curl -fs -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/vnc/ | grep -q 302
+          docker exec fs sh -c 'cjpegli --version >/dev/null 2>&1 || cjpegli 2>&1 | grep -qi usage'
+          docker exec fs python3 -c "import pyvips, websockets, playwright; print('ok')"
+          docker logs fs
+      - name: Publish
+        uses: docker/build-push-action@v6
+        with:
+          context: app
+          push: true
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: |
+            ghcr.io/howlesh3347/foto-scale:${{ steps.v.outputs.version }}
+            ghcr.io/howlesh3347/foto-scale:latest

@@ -1,1 +1,29 @@
-# Foto-Scale
+# Foto Scale
+
+An Umbrel community app store with one app, **Foto Scale**: send artwork from your browser or phone to Immich,
+and optionally upscale it with the Topaz web app and optimise it.
+
+## Install on umbrelOS
+1. App Store → ⋯ (top right) → **Community App Stores** → paste `https://github.com/Howlesh3347/Foto-Scale` → Add.
+2. Open **Howlesh Apps** → **Foto Scale** → Install. Immich must be installed.
+3. Open Foto Scale → **Settings**: paste an Immich API key (permissions below) → Test connection → Save.
+4. **Topaz** tab → *Open Topaz browser* → sign in to Topaz once → *Check sign-in*.
+
+Immich API key permissions: `asset.read`, `asset.view`, `asset.download`, `asset.upload`, `asset.copy`, `album.read`,
+`albumAsset.create`, `stack.create`, `tag.read`, `tag.create`, `tag.asset`.
+
+## What it does
+- **Download and Send**: the picture goes into Immich (library or the album you pick), tagged *Foto Scale/Finished*.
+- **Download and Process**: the picture goes into Immich (tag *Downloaded*), is shrunk with Lanczos3 just enough for
+  Topaz to land at 30–32 MP with 2x, 4x or 6x (*Downscaled*), runs through Topaz one picture per run
+  (*Upscaled*), and is saved as WebP q90 next to the original with `-Upscaled` in the name, same date and albums,
+  stacked on top of the original (*Finished*). Pictures already at 30 MP or more skip Topaz.
+
+## Development
+- Code: `app/fotoscale`. Tests: `cd app && python3 -m pytest -q` (needs Chromium: set `FOTOSCALE_TEST_BROWSER`
+  to a Chrome/Chromium path, or `python -m playwright install chromium`).
+- Every change: add tests, bump with `python3 tools/set-version.py X.Y.Z`, add a `CHANGELOG.md` entry.
+- GitHub Actions runs every test on each push and, when they pass, builds, smoke-tests and publishes
+  `ghcr.io/howlesh3347/foto-scale:<version>`.
+- Page looks are checked against saved screenshots (`app/tests/baselines/`); run with `UPDATE_BASELINES=1` to accept
+  an intended change.
