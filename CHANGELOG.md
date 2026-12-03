@@ -2,6 +2,11 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.1.2 — 2026-12-04 — App Store page fixed
+- The listing now has an icon and three screenshots. With an empty gallery the umbrelOS App Store page crashed
+  ("Something went wrong"), because it shows each app's first screenshot. Tests now check the icon, the gallery
+  and the rest of umbrelOS's manifest rules. tools/make_gallery.py remakes the screenshots.
+
 ## 0.1.1 — 2026-12-04 — Magic Kernel Sharp on Ubuntu's libvips
 - The Magic Kernel Sharp downscaler uses the 2013 kernel where libvips is older than 8.16 (Ubuntu 24.04, the
   container's base), and Lanczos3 without libvips, instead of failing. Found by the GitHub test run.

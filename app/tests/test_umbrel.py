@@ -145,3 +145,42 @@ def test_page_uses_relative_addresses():
 def test_immich_default_address_is_the_umbrel_container():
     from fotoscale.config import DEFAULTS
     assert DEFAULTS["immich_url"] == "http://immich_server_1:2283"
+
+
+RAW = "https://raw.githubusercontent.com/Howlesh3347/Foto-Scale/main/"
+
+
+@pytest.mark.parametrize("app", APPS)
+def test_icon_and_gallery(app):
+    """The App Store page shows gallery[0] and the icon: an empty gallery crashed the store page (0.1.1)."""
+    m = manifest(app)
+    assert m.get("icon", "").startswith(RAW + app + "/")
+    assert isinstance(m["gallery"], list) and len(m["gallery"]) >= 1
+    for url in [m["icon"]] + m["gallery"]:
+        assert url.startswith(RAW), "community stores need full addresses: " + url
+        local = os.path.join(REPO, url[len(RAW):])
+        assert os.path.isfile(local), "missing file in the repo: " + url
+    from PIL import Image
+    for url in m["gallery"]:
+        with Image.open(os.path.join(REPO, url[len(RAW):])) as im:
+            assert im.size == (1440, 900) and im.format == "JPEG"
+
+
+@pytest.mark.parametrize("app", APPS)
+def test_manifest_passes_umbrelos_rules(app):
+    """The same rules as umbreld's AppManifestSchema (umbrelOS 1.x, modules/apps/schema.ts)."""
+    m = manifest(app)
+    url = re.compile(r"^https?://[^\s/$.?#].[^\s]*$")
+    assert re.fullmatch(r"\d+(\.\d+){0,2}", str(m["manifestVersion"]))
+    for k in ("id", "name", "tagline", "category", "version", "description", "support"):
+        assert isinstance(m[k], str) and m[k]
+    assert isinstance(m["port"], int)
+    assert url.match(m["website"]) and url.match(m["submission"])
+    assert m["repo"] == "" or url.match(m["repo"])
+    assert all(isinstance(g, str) for g in m["gallery"])
+    for k in ("dependencies", "permissions", "widgets", "backupIgnore", "implements"):
+        assert k not in m or isinstance(m[k], list)
+    for k in ("path", "defaultUsername", "defaultPassword", "releaseNotes", "icon"):
+        assert k not in m or isinstance(m[k], str)
+    STORE_ID = STORE["id"]
+    assert m["id"].startswith(STORE_ID)            # umbreld drops apps whose id lacks the store id
