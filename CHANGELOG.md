@@ -2,6 +2,9 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.1.3 — 2026-12-04 — PNG icon
+- The App Store icon is a 256x256 PNG (the SVG also gets a size), so it shows in every Umbrel view.
+
 ## 0.1.2 — 2026-12-04 — App Store page fixed
 - The listing now has an icon and three screenshots. With an empty gallery the umbrelOS App Store page crashed
   ("Something went wrong"), because it shows each app's first screenshot. Tests now check the icon, the gallery

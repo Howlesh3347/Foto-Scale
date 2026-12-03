@@ -2,8 +2,8 @@ manifestVersion: 1
 id: howlesh-foto-scale
 category: files
 name: Foto Scale
-icon: https://raw.githubusercontent.com/Howlesh3347/Foto-Scale/main/howlesh-foto-scale/icon.svg
-version: "0.1.2"
+icon: https://raw.githubusercontent.com/Howlesh3347/Foto-Scale/main/howlesh-foto-scale/icon.png
+version: "0.1.3"
 tagline: Send artwork to Immich, upscale it with Topaz and optimise it
 description: >-
   Foto Scale takes pictures you send from your browser or phone and puts them in Immich.

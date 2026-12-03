@@ -161,6 +161,8 @@ def test_icon_and_gallery(app):
         local = os.path.join(REPO, url[len(RAW):])
         assert os.path.isfile(local), "missing file in the repo: " + url
     from PIL import Image
+    with Image.open(os.path.join(REPO, m["icon"][len(RAW):])) as ic:   # a square PNG works in every Umbrel view
+        assert ic.format == "PNG" and ic.size[0] == ic.size[1] >= 128
     for url in m["gallery"]:
         with Image.open(os.path.join(REPO, url[len(RAW):])) as im:
             assert im.size == (1440, 900) and im.format == "JPEG"
