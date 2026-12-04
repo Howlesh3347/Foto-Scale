@@ -23,6 +23,8 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libvips42
           pip install -r app/requirements.txt pytest requests pyyaml
           python -m playwright install --with-deps chromium
+          # Chrome for Testing for the extension tests (it loads unpacked extensions; branded Chrome no longer does)
+          npx --yes @puppeteer/browsers install chrome@stable --path "$HOME/cft" | tail -1 | awk '{print "FOTOSCALE_EXT_BROWSER="$2}' >> "$GITHUB_ENV"
       - name: All tests (functions, Topaz driver, page, looks, Umbrel package)
         env:
           BASELINE_SET: ci

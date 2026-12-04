@@ -39,17 +39,24 @@ def browser_with_extension(app_server, tmp_path):
     ext = str(tmp_path / "unzipped" / "foto-scale-extension")
     p = pw_api.sync_playwright().start()
     opts = dict(headless=True, args=["--disable-extensions-except=" + ext, "--load-extension=" + ext])
-    if BROWSER:
-        opts["executable_path"] = BROWSER
+    chrome = os.environ.get("FOTOSCALE_EXT_BROWSER") or BROWSER    # CI: Chrome for Testing, as here (see ci.yml)
+    if chrome:
+        opts["executable_path"] = chrome
     else:
         opts["channel"] = "chromium"           # the full Chromium: Playwright's headless shell cannot load extensions
     ctx = p.chromium.launch_persistent_context(str(tmp_path / "profile"), **opts)
     try:
         sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker", timeout=15000)
     except Exception:
+        why = ""
+        try:                                   # what the browser says about it
+            pg = ctx.new_page(); pg.goto("chrome://extensions-internals")
+            why = pg.inner_text("body")[:1500]
+        except Exception as e:
+            why = str(e)
         ctx.close(); p.stop()
         if os.environ.get("CI"):
-            pytest.fail("the extension did not load in CI's Chromium")
+            pytest.fail("the extension did not load in CI's browser (%s):\n%s" % (chrome or "Playwright Chromium", why))
         pytest.skip("this Chrome does not load unpacked extensions (branded Chrome 137+)")
     yield ctx, sw, sw.url.split("/")[2]
     ctx.close()
