@@ -52,6 +52,8 @@ document.addEventListener('click', function(e){
 class FakeTopaz:
     def __init__(self, process_seconds=2.0):
         self.signed_in = True
+        self.ask_estimate = False   # the real page sometimes asks "Proceed without final credit estimates?" first
+        self.testid = True          # the real send button carries data-testid="submit-button"
         self.process_seconds = process_seconds
         self.runs = {}          # id -> {family, model, scale, file, size, started, out}
         self.clicks = []
@@ -78,7 +80,7 @@ class FakeTopaz:
         async def new(request):
             if not self.signed_in:
                 return RedirectResponse("/", status_code=302)
-            data = json.dumps({"families": FAMILIES, "more": MORE})
+            data = json.dumps({"families": FAMILIES, "more": MORE, "ask": self.ask_estimate})
             body = """
 <div style="display:flex;justify-content:space-between;width:900px"><h2>New</h2><div><button>Image</button> <button>Video</button></div></div>
 <h1>Image Enhance</h1>
@@ -88,7 +90,11 @@ class FakeTopaz:
   <div id="drop" style="text-align:center;margin-top:120px;color:#888">Add assets to enhance</div>
   <input type="file" id="file" accept="image/*" style="display:none">
   <div class="chips"><button id="scale">1</button><button id="model">Wonder 4</button></div>
-  <span class="hint">ctrl + enter</span><button class="send" id="send" aria-label="Enhance">&#8593;</button>
+  <span class="hint">ctrl + enter</span><button class="send" id="send" aria-label="undefinedButton"%s>&#8593;</button>
+</div>
+<div id="est" style="display:none;position:fixed;top:200px;left:500px;background:#fff;border:1px solid #999;padding:20px">
+  <div class="content"><h2>Proceed without final credit estimates?</h2><p>We're still calculating credit costs.</p></div>
+  <div><button id="est-no">Cancel</button> <button id="est-yes">Submit</button></div>
 </div>
 <script>
 var D = %s, fam = 'Wonder', model = 'Wonder 4', scale = 1, file = null;
@@ -113,17 +119,20 @@ document.getElementById('scale').onclick = function(e){ e.stopPropagation(); pop
 document.getElementById('model').onclick = function(e){ e.stopPropagation(); pop('Select model', D.families[fam] || D.more[fam], this, function(m){ model = m; document.getElementById('model').textContent = m; }); };
 document.getElementById('up').onclick = function(){ document.getElementById('file').click(); };
 document.getElementById('file').onchange = function(){ file = this.files[0]; if (!file) return;
-  document.getElementById('att').textContent = '1 image attached'; document.getElementById('drop').textContent = file.name; };
+  document.getElementById('att').textContent = '1\\n         image attached'; document.getElementById('drop').textContent = file.name; };
 function send() {
   if (!file) return;
   var fd = new FormData(); fd.append('file', file); fd.append('family', fam); fd.append('model', model); fd.append('scale', scale);
   fetch('/api/run', {method: 'POST', body: fd}).then(function(r){ return r.json(); }).then(function(j){ location.href = '/run/' + j.id; });
 }
-document.getElementById('send').onclick = send;
-document.addEventListener('keydown', function(e){ if (e.ctrlKey && e.key === 'Enter') send(); if (e.key === 'Escape') { var p = document.querySelector('.pop'); if (p) p.remove(); } });
+function trySend() { if (!file) return; if (D.ask) { document.getElementById('est').style.display = 'block'; return; } send(); }
+document.getElementById('est-yes').onclick = function(){ document.getElementById('est').style.display = 'none'; send(); };
+document.getElementById('est-no').onclick = function(){ document.getElementById('est').style.display = 'none'; };
+document.getElementById('send').onclick = trySend;
+document.addEventListener('keydown', function(e){ if (e.ctrlKey && e.key === 'Enter') trySend(); if (e.key === 'Escape') { var p = document.querySelector('.pop'); if (p) p.remove(); } });
 document.addEventListener('click', function(e){ var p = document.querySelector('.pop'); if (p && !p.contains(e.target)) p.remove(); });
 tabs();
-</script>""" % data
+</script>""" % (' data-testid="submit-button"' if self.testid else '', data)
             return shell(body)
 
         async def run_page(request):

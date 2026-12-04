@@ -20,7 +20,10 @@ WORDS = {
     "upload": "Upload",
     "select_model": "Select model",
     "scale": "Scale",
-    "attached": re.compile(r"\b1 image attached\b", re.I),
+    # the real page writes "1\n         image attached" (a line break and spaces between the words): 0.1.6
+    "attached": re.compile(r"\b1\s+images?\s+attached\b", re.I),
+    "estimate": re.compile(r"proceed\s+without\s+final\s+credit\s+estimates", re.I),
+    "go_ahead": re.compile(r"^\s*(submit|proceed|continue|confirm|yes|enhance|start)\b", re.I),
     "enhanced": re.compile(r"(\d+)\s+of\s+(\d+)\s+enhanced", re.I),
     "percent": re.compile(r"(\d{1,3})\s*%"),
     "failed": re.compile(r"\b(failed|error)\b", re.I),
@@ -285,16 +288,42 @@ class TopazDriver:
         self._text_of(WORDS["attached"]).first.wait_for(timeout=120000)
         self.human.pause()
         before = self.page.url
-        hint = self._text_of(re.compile(r"ctrl\s*\+\s*enter", re.I))
-        send = hint.first.locator("xpath=following::button[1]") if hint.count() else hint
-        if hint.count() and send.count():
+        # the send button: the real page marks it data-testid="submit-button"; else the button after "ctrl + enter"
+        send = self.page.locator('[data-testid="submit-button"]').filter(visible=True)
+        if not send.count():
+            hint = self._text_of(re.compile(r"ctrl\s*\+\s*enter", re.I))
+            send = hint.first.locator("xpath=following::button[1]") if hint.count() else hint
+        if send.count():
             self.human.click(send.first)
         else:
             self.page.keyboard.press("Control+Enter")
+        self._confirm_estimate(before)
         self.page.wait_for_function("u => location.href !== u", arg=before, timeout=60000)
         self._text_of(WORDS["enhanced"]).first.wait_for(timeout=60000)
         self.human.pause(0.5)
         return self.page.url
+
+    def _confirm_estimate(self, before, wait=6.0):
+        """Topaz sometimes asks "Proceed without final credit estimates?" before starting a run (the price is still
+        being worked out). A person reads it and goes ahead; so does Foto Scale. Nothing asked: nothing done."""
+        end = time.time() + wait
+        while time.time() < end:
+            if self.page.url != before:
+                return False
+            box = self._text_of(WORDS["estimate"])
+            if box.count():
+                dlg = box.first.locator("xpath=ancestor::*[.//button][1]")
+                for _ in range(3):                   # the buttons can sit one level further out
+                    btns = dlg.get_by_role("button").filter(visible=True)
+                    go = btns.filter(has_text=WORDS["go_ahead"])
+                    if go.count():
+                        self.human.pause(0.6)
+                        self.human.click(go.first)
+                        return True
+                    dlg = dlg.locator("xpath=..")
+                raise TopazError("Topaz asked to proceed without final credit estimates, but its button was not found")
+            self.page.wait_for_timeout(300)
+        return False
 
     def check(self, run_url):
         """{'state': 'processing'|'done'|'failed', 'percent': int|None}"""

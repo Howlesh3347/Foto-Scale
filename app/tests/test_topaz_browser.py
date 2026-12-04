@@ -124,3 +124,22 @@ def test_show_reopens_a_closed_window(driver, topaz_site):
     driver.ctx.close()                     # the whole browser window closed in the view
     assert driver.show() is True
     assert driver.page.url.rstrip("/") == topaz_site.url.rstrip("/")
+
+
+# -- 0.1.6: what the real page does (found on the first real run, 4 Dec 2026)
+def test_attached_text_with_a_line_break(driver, topaz_site, tmp_path):
+    """The real page writes "1\\n         image attached"; the driver used to wait for it for two minutes, then fail."""
+    run = driver.submit(picture(tmp_path / "a.png", 300, 200), 2, "Wonder", "Wonder 4")
+    assert "/run/" in run and len(topaz_site.runs) == 1
+
+
+def test_proceeds_past_the_credit_estimate_question(driver, topaz_site, tmp_path):
+    topaz_site.ask_estimate = True
+    run = driver.submit(picture(tmp_path / "a.png", 300, 200), 4, "Wonder", "Wonder 4")
+    assert "/run/" in run and len(topaz_site.runs) == 1
+
+
+def test_send_button_found_without_its_testid(driver, topaz_site, tmp_path):
+    topaz_site.testid = False                  # if Topaz drops the marker, the button after "ctrl + enter" still works
+    run = driver.submit(picture(tmp_path / "a.png", 300, 200), 2, "Wonder", "Wonder 4")
+    assert "/run/" in run and len(topaz_site.runs) == 1
