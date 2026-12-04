@@ -112,6 +112,7 @@
         <a class="fs-btn fs-btn-gold" data-testid="ext-chrome" href="/api/extension/chrome" download>Chrome and Edge (.zip)</a>
         <a class="fs-btn" data-testid="ext-firefox" href="/api/extension/firefox" download>Firefox (.xpi)</a>
       </div>
+      <div class="fs-row fs-connect"><button class="fs-btn" data-testid="ext-connect">Connect this browser's extension</button><span class="fs-msg" data-testid="ext-msg"></span></div>
       <details class="fs-how" data-testid="how-chrome"><summary>Install in Chrome or Edge</summary>
         <ol>
           <li>Unzip the download. You get a folder called <span class="fs-mono">foto-scale-extension</span>; keep it somewhere it can stay (the browser runs it from there).</li>
@@ -121,11 +122,15 @@
         </ol>
       </details>
       <details class="fs-how" data-testid="how-firefox"><summary>Install in Firefox</summary>
-        <ol>
+        <ol data-testid="how-firefox-signed" hidden>
+          <li>Open the downloaded <span class="fs-mono">.xpi</span> in Firefox (drag it onto a Firefox window, or open it from the downloads list) and press <b>Add</b>. It is signed by Mozilla, so it stays installed.</li>
+          <li>Come back here and press <b>Connect this browser's extension</b>, then <b>Connect</b> in the page the extension opens.</li>
+        </ol>
+        <ol data-testid="how-firefox-temp">
           <li>Open <span class="fs-mono">about:debugging#/runtime/this-firefox</span> and press <b>Load Temporary Add-on</b>.</li>
           <li>Choose the downloaded <span class="fs-mono">.xpi</span> file.</li>
         </ol>
-        <p class="fs-hint">Firefox keeps only add-ons signed by Mozilla, so a temporary one is gone when Firefox closes and needs loading again. Firefox Developer Edition and Nightly can keep it: set <span class="fs-mono">xpinstall.signatures.required</span> to false in <span class="fs-mono">about:config</span>, then open the .xpi.</p>
+        <p class="fs-hint" data-testid="how-firefox-note">Firefox keeps only add-ons signed by Mozilla, so a temporary one is gone when Firefox closes and needs loading again. Firefox Developer Edition and Nightly can keep it: set <span class="fs-mono">xpinstall.signatures.required</span> to false in <span class="fs-mono">about:config</span>, then open the .xpi.</p>
       </details>
     </div>
   </section>

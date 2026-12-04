@@ -2,6 +2,18 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.2.1 — 2026-12-04 — Signed Firefox extension; connect from Devices
+- The release build has Mozilla sign the Firefox copy of the extension (unlisted: private, no review wait) with the
+  AMO_JWT_ISSUER / AMO_JWT_SECRET repository secrets (tools/firefox-sign.py). Each version is signed once and kept in
+  a GitHub release; the image carries it and Devices offers it, so Firefox keeps it installed. Without the secrets
+  nothing changes.
+- A signed file cannot carry your settings, so Devices has "Connect this browser's extension": the extension then
+  asks you to confirm in its own settings page, showing the address. Requests from any other site are ignored; a page
+  at its own address can only ask, never save. Works in Chrome and Edge too.
+- Fixed: on its first start the extension could put its preset settings over ones saved a moment earlier.
+- Tests: the connect flow in a real Chromium (connect, ignore, other sites), the signing script with stand-ins for
+  Mozilla, gh and web-ext, the signed copy served unchanged, the release workflow.
+
 ## 0.2.0 — 2026-12-04 — Browser extension for Chrome, Edge and Firefox
 - New: the Foto Scale extension. Right-click a picture: Download and Send to Harrbor, or Download and Process with
   Harrbor, each with your Immich albums ("Library" puts it in no album). X and Pixiv pictures go as links (Foto Scale

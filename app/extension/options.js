@@ -42,7 +42,32 @@ async function save() {
   finally { $("save").disabled = false; }
 }
 
+// 0.2.1: a connect request from Foto Scale's Devices page waits here for your yes (10 minutes at most)
+async function showPending() {
+  const { pending } = await B.storage.local.get("pending");
+  const box = $("pending");
+  if (!pending || !pending.address || Date.now() - (pending.at || 0) > 10 * 60 * 1000) { box.hidden = true; return; }
+  $("pending-address").textContent = pending.address;
+  box.hidden = false;
+}
+
+$("pending-yes").addEventListener("click", async () => {
+  const { pending } = await B.storage.local.get("pending");
+  await B.storage.local.remove("pending");
+  $("pending").hidden = true;
+  if (!pending) return;
+  $("address").value = pending.address;
+  $("token").value = pending.token;
+  await save();
+});
+$("pending-no").addEventListener("click", async () => {
+  await B.storage.local.remove("pending");
+  $("pending").hidden = true;
+  say("Not connected.");
+});
+B.storage.onChanged.addListener((changes) => { if (changes.pending) showPending(); });
+
 $("save").addEventListener("click", save);
 $("show").addEventListener("click", () => { const t = $("token"); const show = t.type === "password"; t.type = show ? "text" : "password"; $("show").textContent = show ? "Hide" : "Show"; });
 ["address", "token"].forEach(id => $(id).addEventListener("keydown", e => { if (e.key === "Enter") save(); }));
-load();
+load().then(showPending);

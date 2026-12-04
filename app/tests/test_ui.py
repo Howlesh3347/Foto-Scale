@@ -268,6 +268,21 @@ def test_extension_install_steps_open_and_close(page):
     assert "Load Temporary Add-on" in page.get_by_test_id("how-firefox").inner_text()
 
 
+def test_firefox_steps_follow_the_signed_copy(page, tmp_path, monkeypatch):
+    """0.2.1: with Mozilla's signed copy in the image, Firefox gets install-and-connect steps, not the temporary ones."""
+    import fotoscale.server as srv
+    from tests.test_extension import fake_signed_xpi
+    open_page(page, "#devices")
+    assert page.get_by_test_id("how-firefox-signed").is_hidden() and page.get_by_test_id("ext-firefox").inner_text() == "Firefox (.xpi)"
+    fake_signed_xpi(str(tmp_path / "foto-scale-firefox.xpi"))
+    monkeypatch.setattr(srv, "EXTENSION_SIGNED", str(tmp_path))
+    page.reload()
+    page.wait_for_function("() => document.querySelector('[data-testid=ext-firefox]').textContent.includes('signed')")
+    page.get_by_test_id("how-firefox").locator("summary").click()
+    assert page.get_by_test_id("how-firefox-signed").is_visible() and page.get_by_test_id("how-firefox-temp").is_hidden()
+    assert page.get_by_test_id("how-firefox-note").is_hidden()
+
+
 # -- looks
 def no_overflow(page):
     return page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth + 1")

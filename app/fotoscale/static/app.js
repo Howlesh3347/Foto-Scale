@@ -237,6 +237,24 @@
   });
   T("token").type = "password"; T("token").value = "••••••••••••••••";
 
+  // 0.2.1: hand the extension in this browser the address and token (it asks you to confirm in its own page)
+  T("ext-connect").addEventListener("click", function () {
+    var out = T("ext-msg");
+    if (!document.documentElement.getAttribute("data-foto-scale-extension")) {
+      msg(out, "The extension is not in this browser yet. Install it, then reload this page.", "bad"); return;
+    }
+    api("GET", "/api/settings/token").then(function (r) {
+      window.postMessage({ type: "foto-scale-connect", address: location.origin, token: r.token }, location.origin);
+      msg(out, "The extension opened its settings: press Connect there.", "good");
+    }).catch(function (e) { msg(out, e.message, "bad"); });
+  });
+  api("GET", "/api/extension").then(function (r) {
+    T("how-firefox-signed").hidden = !r.firefox_signed;
+    T("how-firefox-temp").hidden = !!r.firefox_signed;
+    T("how-firefox-note").hidden = !!r.firefox_signed;
+    T("ext-firefox").textContent = r.firefox_signed ? "Firefox (.xpi, signed)" : "Firefox (.xpi)";
+  }).catch(function () {});
+
   // -- start
   var start = (location.hash || "#queue").slice(1);
   if ($('[data-tab="' + start + '"]')) showTab(start);

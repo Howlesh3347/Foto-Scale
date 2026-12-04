@@ -48,11 +48,12 @@ const FS = sandbox.__fotoScale;
   await new Promise(r => setTimeout(r, 400));            // menus and albums settle
   out.menusAfterInstall = out.menus.slice();
   if (cfg.message) {
-    out.reply = await new Promise(res => { for (const f of listeners.message || []) f(cfg.message, {}, res); });
+    out.reply = await new Promise(res => { for (const f of listeners.message || []) f(cfg.message, cfg.sender || {}, res); });
   }
   if (cfg.click) out.result = await FS.onMenuClick(cfg.click, cfg.tab || { id: 7, url: cfg.click.pageUrl });
   if (cfg.action) { for (const f of listeners.action || []) f(); }
-  out.storage = { address: store.address || null, token: store.token ? "set" : null, albums: (store.albums || []).map(a => a.name) };
+  out.storage = { address: store.address || null, token: store.token ? "set" : null, albums: (store.albums || []).map(a => a.name),
+                  pending: store.pending ? { address: store.pending.address, token: store.pending.token ? "set" : null } : null };
   out.last = FS.state.last;
   out.alarmListeners = (listeners.alarm || []).length;
   process.stdout.write(JSON.stringify(out) + "\n");

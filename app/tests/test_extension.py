@@ -48,7 +48,7 @@ def pics(tmp_path):
 
 
 def run(app_server, ns="chrome", token=None, address=None, storage=None, preset=None, click=None, tab=None,
-        blob=None, message=None, action=False):
+        blob=None, message=None, action=False, sender=None):
     token = app_server.ctx.settings.get("capture_token") if token is None else token
     address = app_server.url if address is None else address
     cfg = {"ns": ns, "ext": EXT}
@@ -58,7 +58,7 @@ def run(app_server, ns="chrome", token=None, address=None, storage=None, preset=
         cfg["storage"] = storage
     if preset is not None:
         cfg["preset"] = preset
-    for k, v in (("click", click), ("tab", tab), ("blobData", blob), ("message", message)):
+    for k, v in (("click", click), ("tab", tab), ("blobData", blob), ("message", message), ("sender", sender)):
         if v is not None:
             cfg[k] = v
     if action:
@@ -261,7 +261,9 @@ def test_manifest_for_all_three_browsers():
     for size, f in m["icons"].items():
         with Image.open(os.path.join(EXT, f)) as im:
             assert im.size == (int(size), int(size)) and im.mode == "RGBA"
-    for f in ["background.js", "options.html", "options.js", "options.css", "config.json"]:
+    assert m["content_scripts"] == [{"matches": ["<all_urls>"], "js": ["connect.js"], "run_at": "document_idle",
+                                     "all_frames": False}]
+    for f in ["background.js", "options.html", "options.js", "options.css", "config.json", "connect.js"]:
         assert os.path.exists(os.path.join(EXT, f)), f
 
 
@@ -270,7 +272,7 @@ def test_no_code_from_elsewhere():
     html = open(os.path.join(EXT, "options.html")).read()
     assert "<script src=\"options.js\"></script>" in html and html.count("<script") == 1
     assert "http://" not in html.split("<body>")[1].split("placeholder")[0]
-    for f in ("background.js", "options.js"):
+    for f in ("background.js", "options.js", "connect.js"):
         src = open(os.path.join(EXT, f)).read()
         assert "eval(" not in src and "new Function" not in src and "importScripts(\"http" not in src
 
@@ -330,3 +332,87 @@ def test_downloads_need_the_umbrel_login():
 def test_image_carries_the_extension():
     d = open(os.path.join(APP, "Dockerfile")).read()
     assert "COPY extension ./extension" in d
+
+
+# -- 0.2.1: connecting from Foto Scale > Devices (needed for the signed Firefox copy, which cannot carry settings)
+@needs_node
+def test_connect_request_waits_for_your_yes(app_server):
+    tok = app_server.ctx.settings.get("capture_token")
+    out = run(app_server, storage={}, preset={}, message={"type": "connect", "address": app_server.url, "token": tok},
+              sender={"url": app_server.url + "/#devices", "tab": {"id": 3}})
+    assert out["reply"] == {"ok": True} and out["optionsOpened"] is True
+    assert out["storage"]["pending"] == {"address": app_server.url, "token": "set"}
+    assert out["storage"]["address"] is None and out["storage"]["token"] is None       # nothing saved yet
+
+
+@needs_node
+@pytest.mark.parametrize("sender_url", ["https://evil.example/fake-devices", "", "not a url"])
+def test_connect_request_from_another_site_is_ignored(app_server, sender_url):
+    tok = app_server.ctx.settings.get("capture_token")
+    out = run(app_server, storage={}, preset={}, message={"type": "connect", "address": app_server.url, "token": tok},
+              sender={"url": sender_url})
+    assert out["reply"] == {"ok": False} and out["storage"]["pending"] is None and "optionsOpened" not in out
+
+
+@needs_node
+def test_connect_request_with_a_bad_token_is_ignored(app_server):
+    out = run(app_server, storage={}, preset={}, message={"type": "connect", "address": app_server.url, "token": "nope"},
+              sender={"url": app_server.url + "/"})
+    assert out["reply"] == {"ok": False} and out["storage"]["pending"] is None
+
+
+# -- 0.2.1: the signed Firefox copy
+def fake_signed_xpi(path, version=None):
+    from fotoscale import VERSION
+    m = manifest()
+    m["version"] = version or VERSION
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("manifest.json", json.dumps(m))
+        z.writestr("config.json", "{}\n")
+        z.writestr("META-INF/mozilla.rsa", b"signature")
+        z.writestr("META-INF/manifest.mf", "Manifest-Version: 1.0\n")
+    return path
+
+
+def test_signed_firefox_copy_is_served_as_it_is(app_server, tmp_path, monkeypatch):
+    import fotoscale.server as srv
+    signed = tmp_path / "signed"
+    signed.mkdir()
+    fake_signed_xpi(str(signed / "foto-scale-firefox.xpi"))
+    assert requests.get(app_server.url + "/api/extension").json()["firefox_signed"] is False
+    monkeypatch.setattr(srv, "EXTENSION_SIGNED", str(signed))
+    assert requests.get(app_server.url + "/api/extension").json() == {"version": __import__("fotoscale").VERSION,
+                                                                      "firefox_signed": True}
+    r = requests.get(app_server.url + "/api/extension/firefox", params={"address": "https://fs.example"})
+    assert r.content == open(signed / "foto-scale-firefox.xpi", "rb").read()        # untouched: the signature holds
+    assert json.loads(zipfile.ZipFile(io.BytesIO(r.content)).read("config.json")) == {}
+    chrome = zipfile.ZipFile(io.BytesIO(requests.get(app_server.url + "/api/extension/chrome").content))
+    assert json.loads(chrome.read("foto-scale-extension/config.json"))["token"]     # Chrome still comes set up
+
+
+def test_empty_signed_file_is_not_used(app_server, tmp_path, monkeypatch):
+    import fotoscale.server as srv
+    (tmp_path / "foto-scale-firefox.xpi").write_bytes(b"")
+    monkeypatch.setattr(srv, "EXTENSION_SIGNED", str(tmp_path))
+    r = requests.get(app_server.url + "/api/extension/firefox")
+    assert json.loads(zipfile.ZipFile(io.BytesIO(r.content)).read("config.json"))["token"]
+
+
+def test_image_has_a_place_for_the_signed_copy():
+    d = open(os.path.join(APP, "Dockerfile")).read()
+    assert "COPY extension-signed ./extension-signed" in d
+    assert os.path.exists(os.path.join(APP, "extension-signed", ".gitkeep"))
+
+
+def test_release_build_signs_for_firefox():
+    import yaml
+    wf = yaml.safe_load(open(os.path.join(os.path.dirname(APP), ".github", "workflows", "ci.yml")))
+    ff = wf["jobs"]["firefox"]
+    assert ff["needs"] == "test" and ff["permissions"] == {"contents": "write"}
+    step = [s for s in ff["steps"] if s.get("run") == "python3 tools/firefox-sign.py"][0]
+    assert step["env"]["AMO_JWT_ISSUER"] == "${{ secrets.AMO_JWT_ISSUER }}"
+    assert step["env"]["AMO_JWT_SECRET"] == "${{ secrets.AMO_JWT_SECRET }}"
+    img = wf["jobs"]["image"]
+    assert img["needs"] == ["test", "firefox"] and "needs.test.result == 'success'" in img["if"]
+    dl = [s for s in img["steps"] if s.get("uses", "").startswith("actions/download-artifact")][0]
+    assert dl["with"]["path"] == "app/extension-signed/" and dl["continue-on-error"] is True

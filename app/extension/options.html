@@ -9,13 +9,18 @@
 <body>
 <main class="card">
   <header><img src="icons/48.png" alt="" width="40" height="40"><div><h1>Foto Scale</h1><p class="sub">Send pictures from this browser to Foto Scale on your Umbrel.</p></div></header>
+  <section id="pending" class="pending" hidden>
+    <p>Connect this extension to Foto Scale at <b id="pending-address"></b>?</p>
+    <p class="hint">Only say yes if you just pressed Connect on your own Foto Scale's Devices page.</p>
+    <div class="row end"><button id="pending-no" type="button" class="ghost">Ignore</button><button id="pending-yes" type="button">Connect</button></div>
+  </section>
   <label>Foto Scale address
     <input id="address" type="url" placeholder="https://howlesh-foto-scale.harrbor.com" autocomplete="off" spellcheck="false">
   </label>
   <label>Device token
     <span class="row"><input id="token" type="password" placeholder="fs_…" autocomplete="off" spellcheck="false"><button id="show" type="button" class="ghost">Show</button></span>
   </label>
-  <p class="hint">Both are in Foto Scale &gt; Devices. The download from there comes with them filled in.</p>
+  <p class="hint">Both are in Foto Scale &gt; Devices, or press <b>Connect this browser's extension</b> there to fill them in.</p>
   <div class="row end"><button id="save" type="button">Save and test</button></div>
   <p id="status" role="status" aria-live="polite"></p>
   <section class="how">

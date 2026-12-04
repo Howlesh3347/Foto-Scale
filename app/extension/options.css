@@ -22,3 +22,7 @@ button:disabled { opacity: .6; cursor: default; }
 #status.bad { color: var(--bad); }
 .how { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .how p + p { margin-top: 8px; }
+.pending { border: 1px solid var(--gold); background: rgba(255, 209, 102, .08); border-radius: 12px; padding: 14px; margin: 4px 0 8px; }
+.pending p { margin: 0; }
+.pending b { word-break: break-all; }
+.pending .hint { margin: 6px 0 10px; }

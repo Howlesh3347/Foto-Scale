@@ -138,3 +138,82 @@ def test_settings_page_says_what_is_wrong(browser_with_extension):
     page.click("#save")
     page.wait_for_function("() => document.getElementById('status').className === 'bad'")
     assert "not reachable" in page.inner_text("#status")
+
+
+# -- 0.2.1: connect from Foto Scale > Devices (how the signed Firefox copy gets its settings)
+OLD = {"address": "https://old.example", "token": "fs_oldoldoldoldold"}
+
+
+def fresh_extension(ctx, sw):
+    """Set up for some other Foto Scale (the Chrome download comes preset, so storage is never really empty)."""
+    wait_menus(sw)                              # its first start (which reads the preset) is over
+    sw.evaluate("(old) => chrome.storage.local.clear().then(() => chrome.storage.local.set(old))", OLD)
+
+
+def test_connect_from_the_devices_page(browser_with_extension, app_server):
+    ctx, sw, ext_id = browser_with_extension
+    fresh_extension(ctx, sw)
+    page = ctx.new_page()
+    page.goto(app_server.url + "/#devices")
+    page.wait_for_function("() => document.documentElement.getAttribute('data-foto-scale-extension')")
+    with ctx.expect_page() as opened:
+        page.get_by_test_id("ext-connect").click()
+    opts = opened.value
+    assert opts.url.startswith("chrome-extension://%s/options.html" % ext_id)
+    opts.wait_for_selector("#pending:not([hidden])")
+    assert opts.inner_text("#pending-address") == app_server.url
+    assert sw.evaluate("() => chrome.storage.local.get(['address','token'])") == OLD     # not before you say yes
+    assert "press Connect there" in page.get_by_test_id("ext-msg").inner_text()
+    os.makedirs(SHOTS, exist_ok=True)
+    opts.screenshot(path=os.path.join(SHOTS, "extension-connect.png"))
+    opts.click("#pending-yes")
+    opts.wait_for_function("() => document.getElementById('status').className === 'good'")
+    assert opts.inner_text("#status") == "Connected. 2 albums in the menu."
+    got = sw.evaluate("() => chrome.storage.local.get(['address','token','pending'])")
+    assert got == {"address": app_server.url, "token": app_server.ctx.settings.get("capture_token")}
+
+
+def test_connect_can_be_ignored(browser_with_extension, app_server):
+    ctx, sw, ext_id = browser_with_extension
+    fresh_extension(ctx, sw)
+    page = ctx.new_page()
+    page.goto(app_server.url + "/#devices")
+    page.wait_for_function("() => document.documentElement.getAttribute('data-foto-scale-extension')")
+    with ctx.expect_page() as opened:
+        page.get_by_test_id("ext-connect").click()
+    opts = opened.value
+    opts.wait_for_selector("#pending:not([hidden])")
+    opts.click("#pending-no")
+    assert opts.inner_text("#status") == "Not connected." and opts.is_hidden("#pending")
+    assert sw.evaluate("() => chrome.storage.local.get(['address','token','pending'])") == OLD
+
+
+def test_another_site_cannot_connect_it(browser_with_extension, app_server, site):
+    """A page elsewhere posting a connect message for your Foto Scale's address (or its own) gets nowhere quietly."""
+    ctx, sw, ext_id = browser_with_extension
+    fresh_extension(ctx, sw)
+    page = ctx.new_page()
+    page.goto(site.url + "/post/1")
+    page.wait_for_function("() => document.documentElement.getAttribute('data-foto-scale-extension')")
+    tok = app_server.ctx.settings.get("capture_token")
+    page.evaluate("([a, t]) => window.postMessage({type: 'foto-scale-connect', address: a, token: t}, '*')", [app_server.url, tok])
+    page.wait_for_timeout(800)
+    assert sw.evaluate("() => chrome.storage.local.get(['pending','address'])") == {"address": OLD["address"]}
+    assert len(ctx.pages) == 1 + sum(1 for p in ctx.pages if p is not page and p.url == "about:blank")
+    # its own address: it may ask, but only you can say yes, and you see where it would go
+    page.evaluate("([a, t]) => window.postMessage({type: 'foto-scale-connect', address: a, token: t}, '*')", [site.url, tok])
+    page.wait_for_timeout(800)
+    got = sw.evaluate("() => chrome.storage.local.get(['pending','address'])")
+    assert got["address"] == OLD["address"] and got.get("pending", {}).get("address") == site.url
+
+
+def test_devices_page_without_the_extension(app_server, tmp_path):
+    pw_api = pytest.importorskip("playwright.sync_api")
+    with pw_api.sync_playwright() as p:
+        b = p.chromium.launch(**({"executable_path": BROWSER} if BROWSER else {}))
+        page = b.new_page()
+        page.goto(app_server.url + "/#devices")
+        page.wait_for_selector("body[data-ready='1']")
+        page.get_by_test_id("ext-connect").click()
+        assert "not in this browser yet" in page.get_by_test_id("ext-msg").inner_text()
+        b.close()

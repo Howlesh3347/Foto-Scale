@@ -36,7 +36,9 @@ comes set up with your address and token.
 
 - Chrome and Edge: unzip, open `chrome://extensions` (or `edge://extensions`), switch on Developer mode, Load unpacked,
   choose the `foto-scale-extension` folder.
-- Firefox: `about:debugging#/runtime/this-firefox` > Load Temporary Add-on > the `.xpi`. Firefox keeps only add-ons
+- Firefox: once the release build has signed it (repository secrets `AMO_JWT_ISSUER`, `AMO_JWT_SECRET`), open the
+  `.xpi` in Firefox, press Add, then press **Connect this browser's extension** in Devices. Without a signed copy:
+  `about:debugging#/runtime/this-firefox` > Load Temporary Add-on > the `.xpi`. Firefox keeps only add-ons
   signed by Mozilla, so a temporary one goes when Firefox closes (Developer Edition and Nightly can keep it with
   `xpinstall.signatures.required` set to false).
 

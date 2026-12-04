@@ -27,6 +27,16 @@ STATIC = os.path.join(os.path.dirname(__file__), "static")
 EXTENSION = os.environ.get("FOTOSCALE_EXTENSION") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extension")
 
 
+# 0.2.1: Mozilla's signed copy for Firefox, put next to the app by the release build (empty settings: you connect it
+# from the Devices page). Signed files cannot be changed, so it is served exactly as it is.
+EXTENSION_SIGNED = os.environ.get("FOTOSCALE_EXTENSION_SIGNED") or os.path.join(os.path.dirname(EXTENSION), "extension-signed")
+
+
+def signed_firefox():
+    f = os.path.join(EXTENSION_SIGNED, "foto-scale-firefox.xpi")
+    return f if os.path.isfile(f) and os.path.getsize(f) > 0 else None
+
+
 def extension_zip(kind, address, token):
     """The extension as a download, set up for this Foto Scale (address and token in config.json).
     chrome: a .zip holding one folder, for "Load unpacked" in Chrome and Edge. firefox: an .xpi (manifest at the top)."""
@@ -242,11 +252,18 @@ def create_app(ctx):
                                    request.headers.get("x-forwarded-host") or request.headers.get("host") or "")
         if not address.startswith(("http://", "https://")) or any(c in address for c in " \"'<>"):
             return err("the address must start with http:// or https://")
-        data = extension_zip(kind, address, ctx.settings.get("capture_token"))
+        if kind == "firefox" and signed_firefox():
+            with open(signed_firefox(), "rb") as f:
+                data = f.read()
+        else:
+            data = extension_zip(kind, address, ctx.settings.get("capture_token"))
         name = "foto-scale-%s-%s.%s" % ("chrome-edge" if kind == "chrome" else "firefox", VERSION,
                                         "zip" if kind == "chrome" else "xpi")
         return Response(data, media_type="application/zip" if kind == "chrome" else "application/x-xpinstall",
                         headers={"Content-Disposition": 'attachment; filename="%s"' % name, "Cache-Control": "no-store"})
+
+    async def extension_info(request):
+        return JSONResponse({"version": VERSION, "firefox_signed": bool(signed_firefox())})
 
     async def capture_token(request):
         return JSONResponse({"token": ctx.settings.get("capture_token")})
@@ -332,6 +349,7 @@ def create_app(ctx):
         Route("/api/albums", albums),
         Route("/api/immich/test", immich_test, methods=["POST"]),
         Route("/api/topaz/{cmd}", topaz_cmd, methods=["POST"]),
+        Route("/api/extension", extension_info),
         Route("/api/extension/{kind}", extension_download),
         Route("/api/ext/ping", ext_ping),
         Route("/api/ext/albums", ext_albums),

@@ -36,12 +36,43 @@ jobs:
           name: screenshots
           path: app/tests/screenshots/
 
-  image:
+  firefox:
+    # Mozilla-signed Firefox copy of the extension (unlisted), kept in a GitHub release per version (tools/firefox-sign.py)
     needs: test
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Sign the Firefox extension
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/firefox-sign.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firefox-signed
+          path: app/extension-signed/foto-scale-firefox.xpi
+          if-no-files-found: ignore
+
+  image:
+    needs: [test, firefox]
+    # a failed signing shows red but does not hold the release back (the image then offers the unsigned file)
+    if: github.event_name == 'push' && !cancelled() && needs.test.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: The signed Firefox extension, if there is one
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: firefox-signed
+          path: app/extension-signed/
       - name: Version
         id: v
         run: echo "version=$(python3 -c 'import re;print(re.search(r"VERSION = \"([^\"]+)\"", open("app/fotoscale/__init__.py").read()).group(1))')" >> "$GITHUB_OUTPUT"

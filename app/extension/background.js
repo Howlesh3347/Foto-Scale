@@ -25,7 +25,8 @@ async function settings() {
     try {
       const r = await fetch(B.runtime.getURL("config.json"));
       const c = r.ok ? await r.json() : {};
-      if (c && c.address && c.token && !s.address && !s.token) {
+      const now = await B.storage.local.get(["address", "token"]);   // set meanwhile (you, or Connect)? that wins
+      if (c && c.address && c.token && !now.address && !now.token) {
         await B.storage.local.set({ address: c.address, token: c.token });
         s.address = c.address; s.token = c.token;
       }
@@ -185,10 +186,23 @@ B.runtime.onInstalled.addListener(() => {
 if (B.runtime.onStartup) B.runtime.onStartup.addListener(() => { refreshAlbums().catch(() => buildMenus()); });
 B.alarms.onAlarm.addListener(a => { if (a.name === "albums") refreshAlbums().catch(() => {}); });
 B.action.onClicked.addListener(() => { B.runtime.openOptionsPage(); });
+// 0.2.1: Foto Scale's Devices page asks to connect (through connect.js). Nothing is saved until you confirm in the
+// extension's own settings page; the request must come from a page at the address it names.
+async function connectRequest(msg, sender) {
+  const from = sender && (sender.url || (sender.tab && sender.tab.url)) || "";
+  let same = false;
+  try { same = !!from && new URL(from).origin === new URL(msg.address).origin; } catch (e) { same = false; }
+  if (!same || !/^fs_[A-Za-z0-9_-]{8,}$/.test(String(msg.token || ""))) return false;
+  await B.storage.local.set({ pending: { address: new URL(msg.address).origin, token: msg.token, at: Date.now() } });
+  await B.runtime.openOptionsPage();
+  return true;
+}
+
 B.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg && msg.type === "connect") { connectRequest(msg, sender).then(ok => reply({ ok }), () => reply({ ok: false })); return true; }
   if (!msg || msg.type !== "refresh") return false;
   refreshAlbums().then(r => reply(Object.assign({ ok: true }, r)), e => reply({ ok: false, error: e.message }));
   return true;                                        // answers later
 });
 
-globalThis.__fotoScale = { settings, refreshAlbums, buildMenus, capture, onMenuClick, fileName, serverFetches, state };
+globalThis.__fotoScale = { connectRequest, settings, refreshAlbums, buildMenus, capture, onMenuClick, fileName, serverFetches, state };
