@@ -3,7 +3,7 @@ id: howlesh-foto-scale
 category: files
 name: Foto Scale
 icon: https://raw.githubusercontent.com/Howlesh3347/Foto-Scale/main/howlesh-foto-scale/icon.png
-version: "0.1.3"
+version: "0.1.4"
 tagline: Send artwork to Immich, upscale it with Topaz and optimise it
 description: >-
   Foto Scale takes pictures you send from your browser or phone and puts them in Immich.
@@ -13,7 +13,8 @@ description: >-
   with the original. Each step shows as a tag in Immich: Downloaded, Downscaled, Upscaled,
   Finished.
 releaseNotes: >-
-  First version.
+  The Topaz browser now opens by itself when you open its view to sign in (it showed a black screen in some
+  windows). Reopening the view keeps a sign-in in progress.
 developer: Howlesh
 website: https://github.com/Howlesh3347/Foto-Scale
 dependencies:
