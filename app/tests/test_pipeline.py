@@ -308,3 +308,52 @@ def test_safe_names():
     assert pl.safe_name("Amagi(CV)Summer.png") == "Amagi(CV)Summer.png"
     assert pl.safe_name("a/b\\c:d*e.png").endswith(".png") and "/" not in pl.safe_name("a/b")
     assert pl.safe_name("") == "picture"
+
+
+
+def test_both_copies_get_the_date_the_picture_was_taken(ctx, immich, quick, tmp_path):
+    """0.1.6: the finished WebP has no photo information of its own; it used to get today's date and sort away from
+    its original (seen with the Great Wave on the real Immich)."""
+    from PIL import Image
+    src = picture(tmp_path / "w.png", 1500, 1000)
+    with Image.open(src) as im:
+        ex = Image.Exif()
+        ex.get_ifd(0x8769)[36867] = "2011:09:14 07:14:41"
+        im.save(tmp_path / "w.jpg", exif=ex.tobytes(), quality=92)
+    jid = add_file(ctx, str(tmp_path / "w.jpg"))
+    j = run_until(ctx, jid, "finished")
+    assert immich.assets[j["orig_asset"]]["created"].startswith("2011-09-14T07:14:41")
+    assert immich.assets[j["final_asset"]]["created"].startswith("2011-09-14T07:14:41")
+
+
+# -- 0.1.6: the Topaz browser closes when nothing needs it (it keeps a processor core busy while open)
+def test_idle_browser_closes_after_five_minutes(ctx, quick):
+    from fotoscale.pipeline import IDLE_CLOSE
+    p = ctx.pipeline
+    p.get_topaz()
+    now = p.topaz_used
+    assert p.idle_close(now + IDLE_CLOSE - 5) is False and p.topaz is not None
+    assert p.idle_close(now + IDLE_CLOSE + 1) is True and p.topaz is None and quick.stopped
+
+
+def test_browser_stays_open_while_someone_watches(ctx, quick):
+    from fotoscale.pipeline import IDLE_CLOSE
+    p = ctx.pipeline
+    p.get_topaz(); p.viewers = 1
+    assert p.idle_close(p.topaz_used + IDLE_CLOSE * 10) is False and p.topaz is not None
+
+
+def test_browser_stays_open_while_pictures_wait_for_topaz(ctx, quick, tmp_path):
+    from fotoscale.pipeline import IDLE_CLOSE
+    for state in ("downscaled", "upscaling"):
+        jid = ctx.jobs.add(mode="process", album_id=None, album_name="", filename="a.png")
+        ctx.jobs.update(jid, state=state)
+        p = ctx.pipeline
+        p.get_topaz()
+        assert p.idle_close(p.topaz_used + IDLE_CLOSE * 10) is False and p.topaz is not None, state
+        ctx.jobs.update(jid, state="finished")
+    assert p.idle_close(p.topaz_used + IDLE_CLOSE * 10) is True and p.topaz is None    # all done: now it closes
+
+
+def test_nothing_to_close(ctx, quick):
+    assert ctx.pipeline.idle_close(10 ** 12) is False

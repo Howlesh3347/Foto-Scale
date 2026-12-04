@@ -176,3 +176,36 @@ def test_magic_kernel_without_libvips_uses_lanczos(tmp_path, monkeypatch):
     b = imaging.downscale(src, str(tmp_path / "b.png"), 400, 240, "lanczos3")
     with Image.open(a) as x, Image.open(b) as y:
         assert x.tobytes() == y.tobytes()
+
+
+# -- 0.1.6: the date the picture was taken (both Immich copies get it)
+def _with_exif(path, tags, sub=None):
+    from PIL import Image
+    im = Image.new("RGB", (64, 48), (10, 20, 30))
+    ex = Image.Exif()
+    for k, v in tags.items():
+        ex[k] = v
+    if sub:
+        ifd = ex.get_ifd(0x8769)
+        for k, v in sub.items():
+            ifd[k] = v
+    im.save(path, exif=ex.tobytes())
+    return str(path)
+
+
+def test_taken_date_from_exif(tmp_path):
+    from fotoscale.imaging import taken_date
+    assert taken_date(_with_exif(tmp_path / "a.jpg", {}, {36867: "2011:09:14 12:14:41"})) == "2011-09-14T12:14:41.000Z"
+    assert taken_date(_with_exif(tmp_path / "b.jpg", {}, {36867: "2019:01:02 03:04:05", 36881: "+05:00"})) == \
+        "2019-01-02T03:04:05.000+05:00"
+    assert taken_date(_with_exif(tmp_path / "c.jpg", {306: "2020:05:06 07:08:09"})) == "2020-05-06T07:08:09.000Z"
+
+
+def test_taken_date_missing_or_nonsense(tmp_path):
+    from fotoscale.imaging import taken_date
+    from tests.conftest import picture
+    assert taken_date(picture(tmp_path / "plain.png", 50, 40)) is None
+    assert taken_date(_with_exif(tmp_path / "zero.jpg", {}, {36867: "0000:00:00 00:00:00"})) is None
+    assert taken_date(_with_exif(tmp_path / "junk.jpg", {}, {36867: "yesterday"})) is None
+    (tmp_path / "broken.jpg").write_bytes(b"not a picture")
+    assert taken_date(str(tmp_path / "broken.jpg")) is None

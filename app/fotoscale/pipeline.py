@@ -23,6 +23,7 @@ from .config import TAGS
 from .immich import Immich, ImmichError
 from .topaz import NotSignedIn, TopazError, human_gap
 
+IDLE_CLOSE = 300                             # seconds without use before the Topaz browser closes (0.1.6)
 RETRY_WAIT = [30, 120, 600]              # seconds before the 2nd, 3rd and 4th try
 SAFE = re.compile(r"[^\w.\- ()\[\]]+", re.U)
 
@@ -91,6 +92,8 @@ class Pipeline:
         self.immich_factory = immich_factory or (lambda s: Immich(s["immich_url"], s["immich_key"]))
         self.rng = rng or random.Random()
         self.topaz = None
+        self.topaz_used = 0.0                # 0.1.6: when the browser was last needed (it closes after IDLE_CLOSE)
+        self.viewers = 0                     # browser views (noVNC) connected right now
         self.topaz_state = {"signed_in": None, "error": "", "checked": 0}
         self.next_submit = 0.0
         self.stop_flag = threading.Event()
@@ -185,7 +188,7 @@ class Pipeline:
         if ext and not name.lower().endswith(ext) and not (ext == ".jpg" and name.lower().endswith(".jpeg")):
             name = os.path.splitext(name)[0] + ext
         im = self.immich()
-        taken = job.get("taken") or now_iso()
+        taken = job.get("taken") or imaging.taken_date(src) or now_iso()
         up = im.upload(src, "fotoscale-%d-original" % job["id"], taken, filename=name)
         aid = up["id"]
         if job.get("album_id"):
@@ -286,6 +289,7 @@ class Pipeline:
 
     # -- Topaz browser
     def get_topaz(self):
+        self.topaz_used = time.time()
         if self.topaz is None:
             if not self.topaz_factory:
                 raise TopazError("Topaz is not set up")
@@ -334,9 +338,27 @@ class Pipeline:
                     traceback.print_exc()
         return moved
 
+    def idle_close(self, now=None):
+        """0.1.6: with the Topaz page open, Chromium keeps one processor core about 60% busy even when nothing happens
+        (the server has no graphics card, so it draws everything itself). Close it after IDLE_CLOSE seconds without
+        use, unless pictures are waiting for Topaz or someone is looking at it; it opens again when needed, still
+        signed in (the browser profile is kept)."""
+        if self.topaz is None or self.viewers > 0:
+            return False
+        if self.jobs.count("downscaled") or self.jobs.count("upscaling"):
+            return False
+        if (now or time.time()) - self.topaz_used < IDLE_CLOSE:
+            return False
+        self.close_topaz()
+        return True
+
     def run(self):
         while not self.stop_flag.is_set():
             moved = self.tick()
+            try:
+                self.idle_close()
+            except Exception:
+                pass
             self.wake.wait(2 if moved else 8)
             self.wake.clear()
         self.close_topaz()

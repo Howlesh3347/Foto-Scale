@@ -146,6 +146,7 @@ def test_vnc_page_in_container(ctx, tmp_path, monkeypatch):
     with Server(create_app(ctx)) as srv:
         r = requests.get(srv.url + "/vnc/", allow_redirects=False)
         assert r.status_code == 302 and "path=vnc/websockify" in r.headers["location"] and "autoconnect=1" in r.headers["location"]
+        assert "quality=6" in r.headers["location"] and "compression=6" in r.headers["location"]   # 0.1.6: lighter stream
         assert requests.get(srv.url + r.headers["location"]).text == "<html>noVNC</html>"
         # 0.1.4: opening the view is enough to open the Topaz browser (no separate request needed)
         assert "open_signin" in ctx.pipeline.commands
@@ -180,6 +181,12 @@ def test_vnc_connection_opens_the_browser(ctx, tmp_path, monkeypatch):
         s.close()
     assert head.startswith("HTTP/1.1 101"), head
     assert "open_signin" in ctx.pipeline.commands
+    import time as _t
+    for _ in range(50):                                  # 0.1.6: the view going away is counted (browser may close)
+        if ctx.pipeline.viewers == 0:
+            break
+        _t.sleep(0.1)
+    assert ctx.pipeline.viewers == 0
 
 
 def test_open_signin_command(app_server):

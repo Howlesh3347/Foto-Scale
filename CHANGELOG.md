@@ -2,6 +2,21 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.1.6 — 2026-12-04 — First real run through Topaz
+- The first real picture (Hokusai's Great Wave) went all the way: downscaled to 3395x2282, Wonder 4 at 2x on the real
+  Topaz, WebP at 6790x4564 (31.0 MP), stacked over the original in Immich, tagged Finished. Fixed on the way:
+  - Topaz writes "1\n image attached" with a line break between the words; the driver waited for "1 image attached"
+    with one space and gave up after two minutes. Text matching now allows any spacing, and only counts what is
+    visible on the page.
+  - The send button is found by Topaz's own marker (data-testid="submit-button"), with the old way as a fallback.
+  - Topaz's "Proceed without final credit estimates?" question is answered (go ahead), as a person would.
+- Both Immich copies get the date the picture was taken (from its photo information): the finished WebP used to get
+  the day it was made and sort away from its original.
+- The Topaz browser closes after 5 minutes without use (it kept a processor core about 60% busy, the server has no
+  graphics card), unless pictures are waiting for Topaz or the view is open; it opens again when needed, signed in.
+- The browser view streams lighter pictures (noVNC quality and compression 6), so it lags less.
+- Tests: the fake Topaz now has the real page's quirks (hidden copies, the line break, the marker, the question).
+
 ## 0.1.5 — 2026-12-04 — Topaz view never strands you on "Connect"
 - noVNC's page opened without its settings (after a reload, from a bookmark, going back) showed a Connect button that
   tried the wrong address. It now goes through the view's own address, which adds the settings and opens the Topaz

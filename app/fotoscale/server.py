@@ -221,7 +221,7 @@ def create_app(ctx):
                                 "Foto Scale app on your Umbrel.</p>", status_code=404)
         ctx.pipeline.command("open_signin")      # 0.1.4: opening the view opens the browser (see vnc_ws)
         return RedirectResponse("/vnc/vnc.html?path=vnc/websockify&autoconnect=1&resize=scale&reconnect=1"
-                                "&show_dot=1", status_code=302)
+                                "&show_dot=1&quality=6&compression=6", status_code=302)
 
     async def vnc_html(request):
         """0.1.5: noVNC's page opened without its settings (a reload, a bookmark, going back) showed a Connect button
@@ -242,6 +242,7 @@ def create_app(ctx):
         # 0.1.4: the view connecting is what opens the browser. The button's own request used to do it, but Harrbor
         # (and other app windows) open the view in the same tab, which cut that request off: a black screen.
         ctx.pipeline.command("open_signin")
+        ctx.pipeline.viewers += 1                # 0.1.6: the browser stays open while someone is looking at it
         try:
             async with websockets.connect("ws://127.0.0.1:%s" % os.environ.get("FOTOSCALE_VNC_WS", "6080"),
                                           subprotocols=["binary"], max_size=None, open_timeout=10) as up:
@@ -271,6 +272,9 @@ def create_app(ctx):
             await ws.close()
         except Exception:
             pass
+        finally:
+            ctx.pipeline.viewers = max(0, ctx.pipeline.viewers - 1)
+            ctx.pipeline.topaz_used = time.time()     # five more minutes after the view closes
 
     routes = [
         Route("/", index),
