@@ -3,7 +3,7 @@ id: howlesh-foto-scale
 category: files
 name: Foto Scale
 icon: https://raw.githubusercontent.com/Howlesh3347/Foto-Scale/main/howlesh-foto-scale/icon.png
-version: "0.2.1"
+version: "0.2.2"
 tagline: Send artwork to Immich, upscale it with Topaz and optimise it
 description: >-
   Foto Scale takes pictures you send from your browser or phone and puts them in Immich.
@@ -13,10 +13,9 @@ description: >-
   with the original. Each step shows as a tag in Immich: Downloaded, Downscaled, Upscaled,
   Finished.
 releaseNotes: >-
-  Browser extension for Chrome, Edge and Firefox: right-click a picture to send it to Immich or to process it, into
-  any album. The Firefox one is signed by Mozilla, so it stays installed. Get it from Foto Scale > Devices, then press
-  "Connect this browser's extension" there. Also: works with the real Topaz page, keeps the original's date, and
-  closes the Topaz browser when idle.
+  The extension is now recognised when Foto Scale is open inside the dashboard, and Devices says when this
+  browser's extension is connected. Browser extension for Chrome, Edge and Firefox (signed by Mozilla): right-click
+  a picture to send it to Immich or to process it, into any album.
 developer: Howlesh
 website: https://github.com/Howlesh3347/Foto-Scale
 dependencies:
