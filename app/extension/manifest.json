@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Foto Scale",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Right-click a picture to send it to Foto Scale on your Umbrel: into Immich as it is, or upscaled with Topaz.",
   "icons": {
     "16": "icons/16.png",
@@ -56,7 +56,7 @@
         "connect.js"
       ],
       "run_at": "document_idle",
-      "all_frames": false
+      "all_frames": true
     }
   ]
 }

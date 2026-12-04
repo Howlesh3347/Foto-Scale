@@ -262,7 +262,7 @@ def test_manifest_for_all_three_browsers():
         with Image.open(os.path.join(EXT, f)) as im:
             assert im.size == (int(size), int(size)) and im.mode == "RGBA"
     assert m["content_scripts"] == [{"matches": ["<all_urls>"], "js": ["connect.js"], "run_at": "document_idle",
-                                     "all_frames": False}]
+                                     "all_frames": True}]
     for f in ["background.js", "options.html", "options.js", "options.css", "config.json", "connect.js"]:
         assert os.path.exists(os.path.join(EXT, f)), f
 

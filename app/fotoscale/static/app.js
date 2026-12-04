@@ -248,6 +248,13 @@
       msg(out, "The extension opened its settings: press Connect there.", "good");
     }).catch(function (e) { msg(out, e.message, "bad"); });
   });
+  // 0.2.2: say so when the extension in this browser is already connected to this Foto Scale
+  function extState() {
+    var h = document.documentElement, out = T("ext-msg");
+    if (h.getAttribute("data-foto-scale-connected") === "yes") msg(out, "This browser's extension is connected. Right-click a picture to send it.", "good");
+  }
+  new MutationObserver(extState).observe(document.documentElement, { attributes: true, attributeFilter: ["data-foto-scale-connected"] });
+  extState();
   api("GET", "/api/extension").then(function (r) {
     T("how-firefox-signed").hidden = !r.firefox_signed;
     T("how-firefox-temp").hidden = !!r.firefox_signed;

@@ -6,9 +6,19 @@
      pretending to be Foto Scale cannot quietly send your pictures somewhere else. */
 (function () {
   "use strict";
-  if (window.top !== window) return;
+  // 0.2.2: in frames too: the dashboard shows Foto Scale in a window inside its own page
   const B = globalThis.browser || globalThis.chrome;
   try { document.documentElement.setAttribute("data-foto-scale-extension", B.runtime.getManifest().version); } catch (e) { return; }
+  // and whether it is already connected to the Foto Scale this page is (only says yes or no, never the token)
+  function mark() {
+    B.storage.local.get(["address", "token"]).then((s) => {
+      let mine = false;
+      try { mine = !!s.token && new URL(s.address).origin === location.origin; } catch (e) { mine = false; }
+      document.documentElement.setAttribute("data-foto-scale-connected", mine ? "yes" : "no");
+    }, () => {});
+  }
+  mark();
+  if (B.storage.onChanged) B.storage.onChanged.addListener((c) => { if (c.address || c.token) mark(); });
   window.addEventListener("message", (ev) => {
     const d = ev.data;
     if (ev.source !== window || !d || d.type !== "foto-scale-connect") return;

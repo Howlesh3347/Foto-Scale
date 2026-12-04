@@ -217,3 +217,46 @@ def test_devices_page_without_the_extension(app_server, tmp_path):
         page.get_by_test_id("ext-connect").click()
         assert "not in this browser yet" in page.get_by_test_id("ext-msg").inner_text()
         b.close()
+
+
+# -- 0.2.2: Foto Scale shown inside the dashboard (a frame), and "already connected" on the Devices page
+@pytest.fixture
+def dashboard(app_server):
+    """A page like the Umbrel dashboard on another address, showing Foto Scale's Devices tab in a window (iframe)."""
+    async def page(request):
+        return HTMLResponse('<!doctype html><title>Umbrel</title><iframe id="win" src="%s/#devices" '
+                            'style="width:1200px;height:800px"></iframe>' % app_server.url)
+    with Server(Starlette(routes=[Route("/", page)])) as srv:
+        yield srv
+
+
+def test_connect_from_foto_scale_inside_the_dashboard(browser_with_extension, app_server, dashboard):
+    ctx, sw, ext_id = browser_with_extension
+    fresh_extension(ctx, sw)
+    page = ctx.new_page()
+    page.goto(dashboard.url + "/")
+    win = page.frame_locator("#win")
+    frame = [f for f in page.frames if f.url.startswith(app_server.url)][0]
+    frame.wait_for_function("() => document.documentElement.getAttribute('data-foto-scale-extension')")
+    with ctx.expect_page() as opened:
+        win.get_by_test_id("ext-connect").click()
+    opts = opened.value
+    opts.wait_for_selector("#pending:not([hidden])")
+    assert opts.inner_text("#pending-address") == app_server.url        # Foto Scale's own address, not the dashboard's
+    opts.click("#pending-yes")
+    opts.wait_for_function("() => document.getElementById('status').className === 'good'")
+    frame.wait_for_function("() => document.documentElement.getAttribute('data-foto-scale-connected') === 'yes'")
+    assert "extension is connected" in win.get_by_test_id("ext-msg").inner_text()
+
+
+def test_devices_page_says_when_already_connected(browser_with_extension, app_server):
+    ctx, sw, ext_id = browser_with_extension
+    fresh_extension(ctx, sw)                                            # set up for another Foto Scale
+    page = ctx.new_page()
+    page.goto(app_server.url + "/#devices")
+    page.wait_for_function("() => document.documentElement.getAttribute('data-foto-scale-connected') === 'no'")
+    assert page.get_by_test_id("ext-msg").inner_text() == ""
+    sw.evaluate("(s) => chrome.storage.local.set(s)", {"address": app_server.url, "token": app_server.ctx.settings.get("capture_token")})
+    page.wait_for_function("() => document.documentElement.getAttribute('data-foto-scale-connected') === 'yes'")
+    assert page.get_by_test_id("ext-msg").inner_text() == "This browser's extension is connected. Right-click a picture to send it."
+    assert page.evaluate("() => document.documentElement.outerHTML.includes('fs_')") is False   # the token never shows in the page

@@ -2,6 +2,14 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.2.2 — 2026-12-04 — Extension seen inside the dashboard
+- Foto Scale opened inside the dashboard (a window in its page) said the extension was "not in this browser yet"
+  even when it was installed and connected: the extension only marked top-level pages. It now marks frames too, so
+  Connect works from there as well.
+- The Devices page says "This browser's extension is connected" when the extension in this browser already points
+  at this Foto Scale (it only learns yes or no, never the token).
+- Tests: Connect from Foto Scale inside a dashboard-like page, the connected message, the token never in the page.
+
 ## 0.2.1 — 2026-12-04 — Signed Firefox extension; connect from Devices
 - The release build has Mozilla sign the Firefox copy of the extension (unlisted: private, no review wait) with the
   AMO_JWT_ISSUER / AMO_JWT_SECRET repository secrets (tools/firefox-sign.py). Each version is signed once and kept in
