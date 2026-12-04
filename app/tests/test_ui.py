@@ -240,6 +240,34 @@ def test_token_hidden_then_shown_then_renewed(page):
     assert t.input_value() == page.ctx_app.settings.get("capture_token") != real
 
 
+def test_extension_downloads_carry_this_address(page):
+    """0.2.0: the buttons download the extension set up with the address this page is open at."""
+    open_page(page, "#devices")
+    import urllib.parse
+    origin = page.evaluate("location.origin")
+    for kind in ("chrome", "firefox"):
+        href = page.get_by_test_id("ext-" + kind).get_attribute("href")
+        assert href == "/api/extension/%s?address=%s" % (kind, urllib.parse.quote(origin, safe=""))
+    with page.expect_download() as dl:
+        page.get_by_test_id("ext-chrome").click()
+    from fotoscale import VERSION
+    assert dl.value.suggested_filename == "foto-scale-chrome-edge-%s.zip" % VERSION
+    with page.expect_download() as dl:
+        page.get_by_test_id("ext-firefox").click()
+    assert dl.value.suggested_filename == "foto-scale-firefox-%s.xpi" % VERSION
+
+
+def test_extension_install_steps_open_and_close(page):
+    open_page(page, "#devices")
+    for which in ("how-chrome", "how-firefox"):
+        d = page.get_by_test_id(which)
+        assert d.evaluate("e => e.open") is False
+        d.locator("summary").click()
+        assert d.evaluate("e => e.open") is True
+    assert "Load unpacked" in page.get_by_test_id("how-chrome").inner_text()
+    assert "Load Temporary Add-on" in page.get_by_test_id("how-firefox").inner_text()
+
+
 # -- looks
 def no_overflow(page):
     return page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth + 1")

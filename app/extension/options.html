@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foto Scale settings</title>
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<main class="card">
+  <header><img src="icons/48.png" alt="" width="40" height="40"><div><h1>Foto Scale</h1><p class="sub">Send pictures from this browser to Foto Scale on your Umbrel.</p></div></header>
+  <label>Foto Scale address
+    <input id="address" type="url" placeholder="https://howlesh-foto-scale.harrbor.com" autocomplete="off" spellcheck="false">
+  </label>
+  <label>Device token
+    <span class="row"><input id="token" type="password" placeholder="fs_…" autocomplete="off" spellcheck="false"><button id="show" type="button" class="ghost">Show</button></span>
+  </label>
+  <p class="hint">Both are in Foto Scale &gt; Devices. The download from there comes with them filled in.</p>
+  <div class="row end"><button id="save" type="button">Save and test</button></div>
+  <p id="status" role="status" aria-live="polite"></p>
+  <section class="how">
+    <h2>How to use it</h2>
+    <p>Right-click any picture and choose <b>Download and Send to Harrbor</b> (into Immich as it is) or <b>Download and Process with Harrbor</b> (upscaled with Topaz, saved as WebP, stacked with the original). Each has your albums under it; <b>Library</b> puts it in no album.</p>
+    <p>New albums show up in the menu within 30 minutes, or press Save and test.</p>
+  </section>
+</main>
+<script src="options.js"></script>
+</body>
+</html>

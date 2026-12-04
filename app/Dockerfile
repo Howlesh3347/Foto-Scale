@@ -17,6 +17,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --break-system-packages --ignore-installed -r requirements.txt
 COPY fotoscale ./fotoscale
+COPY extension ./extension
 COPY entrypoint.sh /entrypoint.sh
 
 EXPOSE 8765

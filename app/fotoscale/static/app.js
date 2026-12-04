@@ -170,6 +170,9 @@
     fam.value = S.settings.topaz_family;
     paintModels();
     T("address").value = location.origin;
+    // 0.2.0: the extension downloads come set up with the address this page is open at
+    T("ext-chrome").href = "/api/extension/chrome?address=" + encodeURIComponent(location.origin);
+    T("ext-firefox").href = "/api/extension/firefox?address=" + encodeURIComponent(location.origin);
   }
   function paintModels() {
     var models = (S.settings.topaz_models || {})[T("family").value] || [];

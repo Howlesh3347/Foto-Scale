@@ -100,10 +100,33 @@
 
   <section class="fs-pane" data-pane="devices">
     <div class="fs-card">
-      <h2>Browser extension and phone</h2>
+      <h2>Token for the extension and your phone</h2>
       <p class="fs-hint">They use this token instead of your Umbrel login. Anyone with it can add pictures, so keep it private.</p>
       <div class="fs-row"><input class="fs-input fs-mono" data-testid="token" readonly><button class="fs-btn" data-testid="token-show">Show</button><button class="fs-btn" data-testid="token-copy">Copy</button><button class="fs-btn fs-btn-bad" data-testid="token-new">New token</button></div>
       <label class="fs-label">Foto Scale address<input class="fs-input fs-mono" data-testid="address" readonly></label>
+    </div>
+    <div class="fs-card" data-testid="extension-card">
+      <h2>Browser extension: right-click a picture to send it here</h2>
+      <p class="fs-hint fs-hint-top">Adds <b>Download and Send to Harrbor</b> and <b>Download and Process with Harrbor</b> to the menu you get when you right-click a picture, each with your albums. The download comes set up with this address and your token, so keep it private.</p>
+      <div class="fs-row">
+        <a class="fs-btn fs-btn-gold" data-testid="ext-chrome" href="/api/extension/chrome" download>Chrome and Edge (.zip)</a>
+        <a class="fs-btn" data-testid="ext-firefox" href="/api/extension/firefox" download>Firefox (.xpi)</a>
+      </div>
+      <details class="fs-how" data-testid="how-chrome"><summary>Install in Chrome or Edge</summary>
+        <ol>
+          <li>Unzip the download. You get a folder called <span class="fs-mono">foto-scale-extension</span>; keep it somewhere it can stay (the browser runs it from there).</li>
+          <li>Open <span class="fs-mono">chrome://extensions</span> (Edge: <span class="fs-mono">edge://extensions</span>) and switch on <b>Developer mode</b>.</li>
+          <li>Press <b>Load unpacked</b> and choose the <span class="fs-mono">foto-scale-extension</span> folder.</li>
+          <li>Right-click any picture: the Foto Scale entries are there. Its settings open from the extension's icon.</li>
+        </ol>
+      </details>
+      <details class="fs-how" data-testid="how-firefox"><summary>Install in Firefox</summary>
+        <ol>
+          <li>Open <span class="fs-mono">about:debugging#/runtime/this-firefox</span> and press <b>Load Temporary Add-on</b>.</li>
+          <li>Choose the downloaded <span class="fs-mono">.xpi</span> file.</li>
+        </ol>
+        <p class="fs-hint">Firefox keeps only add-ons signed by Mozilla, so a temporary one is gone when Firefox closes and needs loading again. Firefox Developer Edition and Nightly can keep it: set <span class="fs-mono">xpinstall.signatures.required</span> to false in <span class="fs-mono">about:config</span>, then open the .xpi.</p>
+      </details>
     </div>
   </section>
 </main>

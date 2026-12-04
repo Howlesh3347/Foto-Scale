@@ -2,6 +2,19 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.2.0 — 2026-12-04 — Browser extension for Chrome, Edge and Firefox
+- New: the Foto Scale extension. Right-click a picture: Download and Send to Harrbor, or Download and Process with
+  Harrbor, each with your Immich albums ("Library" puts it in no album). X and Pixiv pictures go as links (Foto Scale
+  fetches the full-size original); others are read in your browser, so sites that need your sign-in work, with the
+  link as the fallback. A tick on the icon and a notification say where it went, or what went wrong.
+- Foto Scale > Devices has the downloads (Chrome and Edge .zip, Firefox .xpi), set up with the address the page is
+  open at and your token, and the install steps for each browser. The downloads need your Umbrel login; the extension
+  itself uses only the token, and only /api/ext/*.
+- One extension for all three browsers (Manifest V3, background for both Chrome's and Firefox's way).
+- Tests: the real background.js in Node against a real Foto Scale with Chrome's and Firefox's APIs (menu, albums,
+  file or link, data: and blob: pictures, wrong token, unreachable, settings refresh); the downloaded extension in a
+  real Chromium (menu, a real send from a web page, its settings page at desktop and phone size); the downloads.
+
 ## 0.1.6 — 2026-12-04 — First real run through Topaz
 - The first real picture (Hokusai's Great Wave) went all the way: downscaled to 3395x2282, Wonder 4 at 2x on the real
   Topaz, WebP at 6790x4564 (31.0 MP), stacked over the original in Immich, tagged Finished. Fixed on the way:

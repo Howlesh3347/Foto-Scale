@@ -27,3 +27,17 @@ Immich API key permissions: `asset.read`, `asset.view`, `asset.download`, `asset
   `ghcr.io/howlesh3347/foto-scale:<version>`.
 - Page looks are checked against saved screenshots (`app/tests/baselines/`); run with `UPDATE_BASELINES=1` to accept
   an intended change.
+
+## Browser extension (Chrome, Edge, Firefox)
+
+Right-click any picture: **Download and Send to Harrbor** (into Immich as it is) or **Download and Process with
+Harrbor** (Topaz, WebP, stacked with the original), each with your albums. Download it from Foto Scale > Devices: it
+comes set up with your address and token.
+
+- Chrome and Edge: unzip, open `chrome://extensions` (or `edge://extensions`), switch on Developer mode, Load unpacked,
+  choose the `foto-scale-extension` folder.
+- Firefox: `about:debugging#/runtime/this-firefox` > Load Temporary Add-on > the `.xpi`. Firefox keeps only add-ons
+  signed by Mozilla, so a temporary one goes when Firefox closes (Developer Edition and Nightly can keep it with
+  `xpinstall.signatures.required` set to false).
+
+The source is in `app/extension/`; `config.json` there stays empty (the download fills it in).

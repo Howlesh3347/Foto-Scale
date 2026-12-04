@@ -12,7 +12,7 @@ import time
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from starlette.responses import FileResponse, Response, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
@@ -23,6 +23,27 @@ from .immich import ImmichError
 from .pipeline import safe_name
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
+# 0.2.0: the browser extension (Chrome, Edge, Firefox), next to the app in the image (/app/extension)
+EXTENSION = os.environ.get("FOTOSCALE_EXTENSION") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extension")
+
+
+def extension_zip(kind, address, token):
+    """The extension as a download, set up for this Foto Scale (address and token in config.json).
+    chrome: a .zip holding one folder, for "Load unpacked" in Chrome and Edge. firefox: an .xpi (manifest at the top)."""
+    import io, json, zipfile
+    buf = io.BytesIO()
+    top = "foto-scale-extension/" if kind == "chrome" else ""
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for root, dirs, files in os.walk(EXTENSION):
+            dirs.sort()
+            for n in sorted(files):
+                full = os.path.join(root, n)
+                rel = os.path.relpath(full, EXTENSION).replace(os.sep, "/")
+                if rel == "config.json" or n.startswith("."):
+                    continue
+                z.write(full, top + rel)
+        z.writestr(top + "config.json", json.dumps({"address": address, "token": token}, indent=1) + "\n")
+    return buf.getvalue()
 MAX_UPLOAD = 200 * 1024 * 1024
 
 
@@ -209,6 +230,24 @@ def create_app(ctx):
         ctx.pipeline.command(name)
         return JSONResponse({"ok": True})
 
+    async def extension_download(request):
+        kind = request.path_params["kind"]
+        if kind not in ("chrome", "firefox"):
+            return err("unknown extension", 404)
+        if not os.path.exists(os.path.join(EXTENSION, "manifest.json")):
+            return err("the extension is not part of this copy of Foto Scale", 404)
+        address = (request.query_params.get("address") or "").strip().rstrip("/")
+        if not address:
+            address = "%s://%s" % (request.headers.get("x-forwarded-proto") or request.url.scheme,
+                                   request.headers.get("x-forwarded-host") or request.headers.get("host") or "")
+        if not address.startswith(("http://", "https://")) or any(c in address for c in " \"'<>"):
+            return err("the address must start with http:// or https://")
+        data = extension_zip(kind, address, ctx.settings.get("capture_token"))
+        name = "foto-scale-%s-%s.%s" % ("chrome-edge" if kind == "chrome" else "firefox", VERSION,
+                                        "zip" if kind == "chrome" else "xpi")
+        return Response(data, media_type="application/zip" if kind == "chrome" else "application/x-xpinstall",
+                        headers={"Content-Disposition": 'attachment; filename="%s"' % name, "Cache-Control": "no-store"})
+
     async def capture_token(request):
         return JSONResponse({"token": ctx.settings.get("capture_token")})
 
@@ -293,6 +332,7 @@ def create_app(ctx):
         Route("/api/albums", albums),
         Route("/api/immich/test", immich_test, methods=["POST"]),
         Route("/api/topaz/{cmd}", topaz_cmd, methods=["POST"]),
+        Route("/api/extension/{kind}", extension_download),
         Route("/api/ext/ping", ext_ping),
         Route("/api/ext/albums", ext_albums),
         Route("/api/ext/capture", ext_capture, methods=["POST"]),
