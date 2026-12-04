@@ -61,8 +61,13 @@ class FakeTopaz:
         def shell(body, title="Topaz Labs"):
             side = ('<aside><b>Topaz Labs</b><a href="/new">New</a><a href="#">My files</a><a href="#">Workflows</a>'
                     '<a href="#">Account</a><a href="#">Apps</a></aside>')
-            return HTMLResponse("<!DOCTYPE html><html><head><title>%s</title><style>%s</style></head><body>%s<main>%s</main>"
-                                "<script>%s</script></body></html>" % (title, STYLE, side, body, PAGE_JS))
+            # Like the real page (found 4 Dec 2026), hidden copies of the texts and buttons the driver looks for come
+            # first in the page: a driver that takes the first match instead of the visible one waits forever.
+            ghost = ('<div style="display:none" aria-hidden="true"><div>1 image attached</div><span>ctrl + enter</span>'
+                     '<button>Upload</button><a href="/new">New</a><button>Download</button><h3>1 of 1 enhanced</h3>'
+                     '<button>Wonder</button><button>2</button><button>Wonder 4</button></div>')
+            return HTMLResponse("<!DOCTYPE html><html><head><title>%s</title><style>%s</style></head><body>%s%s<main>%s</main>"
+                                "<script>%s</script></body></html>" % (title, STYLE, ghost, side, body, PAGE_JS))
 
         async def root(request):
             if not self.signed_in:

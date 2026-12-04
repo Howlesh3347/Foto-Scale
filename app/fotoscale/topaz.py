@@ -99,6 +99,15 @@ class TopazDriver:
         self.rng = rng or random.Random()
         self.pw = self.ctx = self.page = self.human = None
 
+    # -- finding things on the page: only what a person can see. The real Topaz page keeps hidden copies of some
+    # texts ("1 image attached" among them) earlier in the page; the first match was a hidden one and the driver
+    # waited for it forever (0.1.6).
+    def _text_of(self, *a, **k):
+        return self.page.get_by_text(*a, **k).filter(visible=True)
+
+    def _role(self, *a, **k):
+        return self.page.get_by_role(*a, **k).filter(visible=True)
+
     # -- browser
     def start(self):
         if self.ctx:
@@ -159,10 +168,10 @@ class TopazDriver:
     def signed_in(self):
         self.start()
         self._goto(self.url)
-        return self.page.get_by_text(WORDS["new"], exact=True).count() > 0 and \
-            self.page.get_by_text(WORDS["upload"], exact=True).count() + \
-            self.page.get_by_role("button", name=WORDS["new"]).count() + \
-            self.page.get_by_role("link", name=WORDS["new"]).count() > 0
+        return self._text_of(WORDS["new"], exact=True).count() > 0 and \
+            self._text_of(WORDS["upload"], exact=True).count() + \
+            self._role("button", name=WORDS["new"]).count() + \
+            self._role("link", name=WORDS["new"]).count() > 0
 
     # -- reading the model list
     def models(self):
@@ -179,7 +188,7 @@ class TopazDriver:
                 self.human.click(chip)
                 pop = self._popover(WORDS["select_model"])
                 if pop is not None:
-                    versions = [t.strip() for t in pop.get_by_role("button").all_inner_texts() if t.strip()]
+                    versions = [t.strip() for t in pop.get_by_role("button").filter(visible=True).all_inner_texts() if t.strip()]
                 self.page.keyboard.press("Escape")
                 self.human.pause(0.4)
             out[name] = versions or [name]
@@ -187,29 +196,29 @@ class TopazDriver:
 
     def _family_tabs(self):
         """The model tabs: the buttons in the row that ends with "More"."""
-        more = self.page.get_by_role("button", name=re.compile(r"^\s*%s\b" % WORDS["more"]))
+        more = self._role("button", name=re.compile(r"^\s*%s\b" % WORDS["more"]))
         if more.count() == 0:
             return ["Wonder", "Bloom 2"]
         row = more.first.locator("xpath=..")
-        names = [t.strip() for t in row.get_by_role("button").all_inner_texts()]
+        names = [t.strip() for t in row.get_by_role("button").filter(visible=True).all_inner_texts()]
         return [n for n in names if n and not n.startswith(WORDS["more"])] or ["Wonder", "Bloom 2"]
 
     # -- the steps
     def _open_new(self):
         self._goto(self.url)
-        if WORDS["signin"].search(self._text()) and self.page.get_by_text(WORDS["new"], exact=True).count() == 0:
+        if WORDS["signin"].search(self._text()) and self._text_of(WORDS["new"], exact=True).count() == 0:
             raise NotSignedIn("Topaz is not signed in: open Foto Scale > Topaz and sign in once")
-        new = self.page.get_by_role("link", name=WORDS["new"], exact=True)
+        new = self._role("link", name=WORDS["new"], exact=True)
         if new.count() == 0:
-            new = self.page.get_by_text(WORDS["new"], exact=True)
+            new = self._text_of(WORDS["new"], exact=True)
         self.human.click(new.first)
 
     def _tab(self, family):
-        t = self.page.get_by_role("button", name=family, exact=True)
-        return t.first if t.count() else self.page.get_by_text(family, exact=True).first
+        t = self._role("button", name=family, exact=True)
+        return t.first if t.count() else self._text_of(family, exact=True).first
 
     def _popover(self, heading):
-        h = self.page.get_by_text(heading, exact=True)
+        h = self._text_of(heading, exact=True)
         if h.count() == 0:
             return None
         return h.first.locator("xpath=ancestor::*[.//button][1]")
@@ -217,7 +226,7 @@ class TopazDriver:
     def _chips(self):
         """(scale chip, model chip) under the picture area: the scale chip shows only a number (1, 2, 4, 6)
         and the model chip is the button right after it."""
-        buttons = self.page.get_by_role("button")
+        buttons = self._role("button")
         for i in range(buttons.count()):
             b = buttons.nth(i)
             try:
@@ -237,8 +246,8 @@ class TopazDriver:
     def choose_model(self, family, model):
         tab = self._tab(family)
         if tab.count() == 0:                          # not on the main row: it lives under More
-            self.human.click(self.page.get_by_text(WORDS["more"], exact=False).first)
-            tab = self.page.get_by_text(family, exact=True).first
+            self.human.click(self._text_of(WORDS["more"], exact=False).first)
+            tab = self._text_of(family, exact=True).first
         self.human.click(tab)
         chip = self._version_chip()
         if chip is not None and (chip.inner_text() or "").strip() != model:
@@ -246,7 +255,7 @@ class TopazDriver:
             pop = self._popover(WORDS["select_model"])
             if pop is None:
                 raise TopazError("the model list did not open")
-            opt = pop.get_by_role("button", name=model, exact=True)
+            opt = pop.get_by_role("button", name=model, exact=True).filter(visible=True)
             if opt.count() == 0:
                 raise TopazError("Topaz has no model called %s under %s" % (model, family))
             self.human.click(opt.first)
@@ -261,7 +270,7 @@ class TopazDriver:
         pop = self._popover(WORDS["scale"])
         if pop is None:
             raise TopazError("the scale list did not open")
-        self.human.click(pop.get_by_text("%dx" % factor, exact=True).first)
+        self.human.click(pop.get_by_text("%dx" % factor, exact=True).filter(visible=True).first)
 
     def submit(self, path, factor, family="Wonder", model="Wonder 4"):
         """Start one run for one picture. Returns the run's address, used to check on it later."""
@@ -270,20 +279,20 @@ class TopazDriver:
         self.choose_model(family, model)
         self.choose_scale(factor)
         with self.page.expect_file_chooser(timeout=20000) as fc:
-            self.human.click(self.page.get_by_role("button", name=WORDS["upload"]).first)
+            self.human.click(self._role("button", name=WORDS["upload"]).first)
         self.human.pause(0.7)                        # picking the file in the dialog
         fc.value.set_files(path)
-        self.page.get_by_text(WORDS["attached"]).first.wait_for(timeout=120000)
+        self._text_of(WORDS["attached"]).first.wait_for(timeout=120000)
         self.human.pause()
         before = self.page.url
-        hint = self.page.get_by_text(re.compile(r"ctrl\s*\+\s*enter", re.I))
+        hint = self._text_of(re.compile(r"ctrl\s*\+\s*enter", re.I))
         send = hint.first.locator("xpath=following::button[1]") if hint.count() else hint
         if hint.count() and send.count():
             self.human.click(send.first)
         else:
             self.page.keyboard.press("Control+Enter")
         self.page.wait_for_function("u => location.href !== u", arg=before, timeout=60000)
-        self.page.get_by_text(WORDS["enhanced"]).first.wait_for(timeout=60000)
+        self._text_of(WORDS["enhanced"]).first.wait_for(timeout=60000)
         self.human.pause(0.5)
         return self.page.url
 
@@ -307,9 +316,9 @@ class TopazDriver:
         self.start()
         if self.page.url != run_url:
             self._goto(run_url)
-        btn = self.page.get_by_role("button", name=WORDS["download"], exact=True)
+        btn = self._role("button", name=WORDS["download"], exact=True)
         if btn.count() == 0:
-            btn = self.page.get_by_text(WORDS["download"], exact=True)
+            btn = self._text_of(WORDS["download"], exact=True)
         with self.page.expect_download(timeout=180000) as dl:
             self.human.click(btn.first)
         d = dl.value
