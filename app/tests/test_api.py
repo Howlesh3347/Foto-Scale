@@ -149,6 +149,12 @@ def test_vnc_page_in_container(ctx, tmp_path, monkeypatch):
         assert requests.get(srv.url + r.headers["location"]).text == "<html>noVNC</html>"
         # 0.1.4: opening the view is enough to open the Topaz browser (no separate request needed)
         assert "open_signin" in ctx.pipeline.commands
+        # 0.1.5: the page without its settings goes back through /vnc/ (its own Connect button used the wrong address)
+        bare = requests.get(srv.url + "/vnc/vnc.html", allow_redirects=False)
+        assert bare.status_code == 302 and bare.headers["location"] == "/vnc/"
+        full = requests.get(srv.url + "/vnc/vnc.html?path=vnc/websockify&autoconnect=1")
+        assert full.status_code == 200 and full.text == "<html>noVNC</html>"
+        assert requests.get(srv.url + "/vnc/vnc.html", allow_redirects=True).url.startswith(srv.url + "/vnc/vnc.html?path=")
 
 
 def test_vnc_connection_opens_the_browser(ctx, tmp_path, monkeypatch):

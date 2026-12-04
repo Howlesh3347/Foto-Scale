@@ -223,6 +223,13 @@ def create_app(ctx):
         return RedirectResponse("/vnc/vnc.html?path=vnc/websockify&autoconnect=1&resize=scale&reconnect=1"
                                 "&show_dot=1", status_code=302)
 
+    async def vnc_html(request):
+        """0.1.5: noVNC's page opened without its settings (a reload, a bookmark, going back) showed a Connect button
+        that tried the wrong address. Send it through /vnc/, which adds them and opens the Topaz browser."""
+        if "path" not in request.query_params:
+            return RedirectResponse("/vnc/", status_code=302)
+        return FileResponse(os.path.join(novnc, "vnc.html"), media_type="text/html")
+
     async def vnc_ws(ws):
         """noVNC's connection, passed to the VNC server inside the container (never reachable from outside)."""
         try:
@@ -288,6 +295,7 @@ def create_app(ctx):
         Mount("/static", StaticFiles(directory=STATIC), name="static"),
     ]
     if have_vnc:
+        routes.append(Route("/vnc/vnc.html", vnc_html))
         routes.append(Mount("/vnc", StaticFiles(directory=novnc), name="vnc"))
     app = Starlette(routes=routes, middleware=[Middleware(NoStore)])
     app.state.ctx = ctx

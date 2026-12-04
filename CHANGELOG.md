@@ -2,6 +2,11 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.1.5 — 2026-12-04 — Topaz view never strands you on "Connect"
+- noVNC's page opened without its settings (after a reload, from a bookmark, going back) showed a Connect button that
+  tried the wrong address. It now goes through the view's own address, which adds the settings and opens the Topaz
+  browser, so the view always connects by itself.
+
 ## 0.1.4 — 2026-12-04 — Topaz browser opens with its view
 - "Open Topaz browser to sign in" showed a black screen in Harrbor: the button opened the view and, separately, asked
   Foto Scale to open the browser, but Harrbor opens the view in the same tab, which cut that request off. Now the
