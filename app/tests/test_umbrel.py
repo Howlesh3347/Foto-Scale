@@ -65,11 +65,18 @@ def test_compose(app):
     assert "/var/run/docker.sock" not in str(c)
 
 
+def _v(s):
+    return tuple(int(x) for x in str(s).split("."))
+
+
 @pytest.mark.parametrize("app", APPS)
 def test_versions_agree(app):
+    """The listing and its image tag always agree. During a release the listing may trail the app by one push (the
+    image is published first, then the listing moves to it), but it never points at an image newer than the app."""
     m, c = manifest(app), compose(app)
     tag = c["services"]["web"]["image"].split(":")[-1].split("@")[0]
-    assert str(m["version"]) == VERSION == tag
+    assert str(m["version"]) == tag
+    assert _v(tag) <= _v(VERSION), "the listing points at %s, newer than the app (%s)" % (tag, VERSION)
     top = re.search(r"^## (\d+\.\d+\.\d+)", open(os.path.join(REPO, "CHANGELOG.md")).read(), re.M).group(1)
     assert top == VERSION, "add a CHANGELOG entry for " + VERSION
 

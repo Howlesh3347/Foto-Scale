@@ -1,5 +1,6 @@
 """The web API, over real HTTP."""
 
+import pytest
 import requests
 
 from tests.conftest import picture
@@ -146,7 +147,33 @@ def test_vnc_page_in_container(ctx, tmp_path, monkeypatch):
         r = requests.get(srv.url + "/vnc/", allow_redirects=False)
         assert r.status_code == 302 and "path=vnc/websockify" in r.headers["location"] and "autoconnect=1" in r.headers["location"]
         assert requests.get(srv.url + r.headers["location"]).text == "<html>noVNC</html>"
-    assert requests.post  # noqa
+        # 0.1.4: opening the view is enough to open the Topaz browser (no separate request needed)
+        assert "open_signin" in ctx.pipeline.commands
+
+
+def test_vnc_connection_opens_the_browser(ctx, tmp_path, monkeypatch):
+    """Harrbor opens the view in the same tab, which cut off the button's request: the connection itself must ask."""
+    pytest.importorskip("websockets")                    # uvicorn needs it to accept the connection (CI and the app have it)
+    import base64, os as _os, socket
+    from urllib.parse import urlparse
+    from fotoscale.server import create_app
+    from tests.conftest import Server
+    nv = tmp_path / "novnc"
+    nv.mkdir()
+    (nv / "vnc.html").write_text("<html>noVNC</html>")
+    monkeypatch.setenv("FOTOSCALE_NOVNC", str(nv))
+    monkeypatch.setenv("FOTOSCALE_VNC_WS", "1")          # nothing there: the view connects, then closes
+    with Server(create_app(ctx)) as srv:
+        u = urlparse(srv.url)
+        s = socket.create_connection((u.hostname, u.port), timeout=5)
+        key = base64.b64encode(_os.urandom(16)).decode()
+        s.sendall(("GET /vnc/websockify HTTP/1.1\r\nHost: %s:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                   "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: binary\r\n\r\n"
+                   % (u.hostname, u.port, key)).encode())
+        head = s.recv(4096).decode("latin-1")
+        s.close()
+    assert head.startswith("HTTP/1.1 101"), head
+    assert "open_signin" in ctx.pipeline.commands
 
 
 def test_open_signin_command(app_server):

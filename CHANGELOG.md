@@ -2,6 +2,15 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.1.4 — 2026-12-04 — Topaz browser opens with its view
+- "Open Topaz browser to sign in" showed a black screen in Harrbor: the button opened the view and, separately, asked
+  Foto Scale to open the browser, but Harrbor opens the view in the same tab, which cut that request off. Now the
+  view connecting is what opens the browser, so it works however the view is opened (a new tab, the same tab, a
+  bookmark, a reload).
+- Opening the view again never reloads the page that is there (a half-typed sign-in stays); a closed tab or a closed
+  browser window is opened again.
+- Tests: the view's page and its connection open the browser; repeated opens keep the page; closed tab and window.
+
 ## 0.1.3 — 2026-12-04 — PNG icon
 - The App Store icon is a 256x256 PNG (the SVG also gets a size), so it shows in every Umbrel view.
 

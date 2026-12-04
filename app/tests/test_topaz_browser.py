@@ -97,3 +97,30 @@ def test_acts_like_a_person(driver, topaz_site, tmp_path):
     gaps = [b["at"] - a["at"] for a, b in zip(clicks, clicks[1:])]
     assert min(gaps) >= 100                                   # at least the shortest pause (ms)
     assert len(set(round(g, -1) for g in gaps)) > 1           # and not a fixed rhythm
+
+
+# -- 0.1.4: the browser view opens the browser; reconnecting never reloads what is on screen
+def test_show_opens_topaz_once(driver, topaz_site):
+    assert driver.show() is True
+    assert driver.page.url.rstrip("/") == topaz_site.url.rstrip("/")
+
+
+def test_show_again_keeps_the_page_as_it_is(driver, topaz_site):
+    driver.show()
+    driver.page.evaluate("() => { window.__halfTyped = 'me@example.com'; }")   # gone if the page were reloaded
+    assert driver.show() is False
+    assert driver.page.evaluate("() => window.__halfTyped") == "me@example.com"
+
+
+def test_show_reopens_a_closed_tab(driver, topaz_site):
+    driver.show()
+    driver.page.close()
+    assert driver.show() is True
+    assert not driver.page.is_closed() and driver.page.url.rstrip("/") == topaz_site.url.rstrip("/")
+
+
+def test_show_reopens_a_closed_window(driver, topaz_site):
+    driver.show()
+    driver.ctx.close()                     # the whole browser window closed in the view
+    assert driver.show() is True
+    assert driver.page.url.rstrip("/") == topaz_site.url.rstrip("/")

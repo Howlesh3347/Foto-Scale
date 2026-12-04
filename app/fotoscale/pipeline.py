@@ -97,7 +97,7 @@ class Pipeline:
         self.wake = threading.Event()
         self.thread = None
         self.gap = (4.0, 14.0)
-        self.commands = []                   # ("signin_check" | "refresh_models") run in the worker thread
+        self.commands = []                   # ("signin_check" | "refresh_models" | "open_signin") run in the worker thread
         self.cmd_lock = threading.Lock()
 
     def command(self, name):
@@ -116,8 +116,7 @@ class Pipeline:
                     ok = t.signed_in()
                     self.topaz_state.update(signed_in=bool(ok), error="" if ok else "not signed in", checked=time.time())
                 elif name == "open_signin":          # show Topaz in the browser so it can be signed in to
-                    t.start()
-                    t._goto(t.url)
+                    t.show()                         # 0.1.4: never reloads a page that is already there
                     self.topaz_state.update(error="", checked=time.time())
                 elif name == "refresh_models":
                     found = t.models()

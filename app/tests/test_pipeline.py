@@ -29,6 +29,13 @@ class QuickTopaz:
 
     def _goto(self, url):
         self.visited.append(url)
+        self.on = url
+
+    def show(self):
+        if getattr(self, "on", None):
+            return False
+        self._goto(self.url)
+        return True
 
     def submit(self, path, factor, family, model):
         if not self.ok:
@@ -263,6 +270,14 @@ def test_topaz_browser_restarted_after_error(ctx, quick, tmp_path):
 def test_open_signin_shows_topaz(ctx, quick):
     ctx.pipeline.command("open_signin")
     ctx.pipeline.tick()
+    assert quick.visited == ["https://topaz.test/"]
+
+
+def test_open_signin_twice_does_not_reload(ctx, quick):
+    # 0.1.4: the view reconnecting asks again; a sign-in in progress must not be thrown away
+    for _ in range(3):
+        ctx.pipeline.command("open_signin")
+        ctx.pipeline.tick()
     assert quick.visited == ["https://topaz.test/"]
 
 

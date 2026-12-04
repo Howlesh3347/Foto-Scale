@@ -110,8 +110,28 @@ class TopazDriver:
         if self.browser_path:
             opts["executable_path"] = self.browser_path
         self.ctx = self.pw.chromium.launch_persistent_context(os.path.join(self.data_dir, "browser"), **opts)
+        self.closed = False
+        self.ctx.on("close", lambda *a: setattr(self, "closed", True))     # the window closed in the browser view
         self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
         self.human = Human(self.page, self.delay, self.rng)
+
+    def show(self):
+        """For signing in through the browser view: make sure the browser is open with a Topaz tab. Safe to repeat
+        (the view reconnects, the button is pressed twice): a tab that already shows a page, a half-typed sign-in
+        included, is left as it is. A closed tab or window is opened again."""
+        if self.ctx is not None and getattr(self, "closed", False):
+            try:
+                self.stop()
+            except Exception:
+                self.pw = self.ctx = self.page = self.human = None
+        self.start()
+        if self.page is None or self.page.is_closed():
+            self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
+            self.human = Human(self.page, self.delay, self.rng)
+        if (self.page.url or "about:blank") in ("about:blank", ""):
+            self._goto(self.url)
+            return True
+        return False
 
     def stop(self):
         try:
