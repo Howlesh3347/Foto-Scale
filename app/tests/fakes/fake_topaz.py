@@ -15,10 +15,10 @@ from starlette.applications import Starlette
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-FAMILIES = {"Wonder": ["Wonder 4", "Wonder 3.5", "Wonder 3"], "Bloom 2": ["Bloom 2", "Bloom 1"],
-            "Standard Upscaler": ["Standard V2", "High Fidelity V2"], "Denoise Max": ["Denoise Max"],
-            "Creative Upscaler": ["Creative Upscaler"]}
-MORE = {"Recover": ["Recover 2"], "Redefine": ["Redefine"]}
+# None: no version chip for that model (like Bloom 2 on the real page)
+FAMILIES = {"Wonder": ["Wonder 4", "Wonder 3.5", "Wonder 3"], "Bloom 2": None,
+            "Standard Upscaler": ["Standard V2", "High Fidelity V2"], "Denoise Max": None, "Photo Restoration": None}
+MORE = {"Creative Upscaler": None, "Autopilot": None, "Super Focus v3": ["Super Focus v3", "Super Focus v2"], "Unblur": None}
 
 STYLE = """
 body{margin:0;background:#141414;color:#eee;font:15px system-ui,sans-serif;display:flex;min-height:100vh}
@@ -54,6 +54,9 @@ class FakeTopaz:
         self.signed_in = True
         self.ask_estimate = False   # the real page sometimes asks "Proceed without final credit estimates?" first
         self.testid = True          # the real send button carries data-testid="submit-button"
+        self.scale_lag = 0          # ms before the scale chip shows a new choice (the real page lags a moment)
+        self.scale_stuck = False    # the scale list ignores the click
+        self.scale_miss = 0         # how many picks in the scale list are missed (a click while the list slides in)
         self.process_seconds = process_seconds
         self.runs = {}          # id -> {family, model, scale, file, size, started, out}
         self.clicks = []
@@ -80,16 +83,20 @@ class FakeTopaz:
         async def new(request):
             if not self.signed_in:
                 return RedirectResponse("/", status_code=302)
-            data = json.dumps({"families": FAMILIES, "more": MORE, "ask": self.ask_estimate})
+            data = json.dumps({"families": FAMILIES, "more": MORE, "ask": self.ask_estimate,
+                               "lag": self.scale_lag, "stuck": self.scale_stuck, "miss": self.scale_miss})
+            # Laid out like the real page (read from it on 4 Dec 2026): Topaz's own data-testid labels, the version
+            # list's entries are not buttons, Bloom 2 has no version chip (creativity settings instead), and the More
+            # menu lists models with a description and a use count.
             body = """
-<div style="display:flex;justify-content:space-between;width:900px"><h2>New</h2><div><button>Image</button> <button>Video</button></div></div>
+<div style="display:flex;justify-content:space-between;width:900px"><h2>New</h2><div><button data-testid="express-mode-image">Image</button> <button data-testid="express-mode-video">Video</button></div></div>
 <h1>Image Enhance</h1>
 <div class="tabs" id="tabs"></div>
 <div class="box" id="box">
-  <div id="top"><button id="up">Upload</button> <button>Select asset</button> <span id="att"></span></div>
+  <div id="top"><button id="up" data-testid="upload-button">Upload</button> <button data-testid="select-asset-button">Select asset</button> <span id="att"></span></div>
   <div id="drop" style="text-align:center;margin-top:120px;color:#888">Add assets to enhance</div>
   <input type="file" id="file" accept="image/*" style="display:none">
-  <div class="chips"><button id="scale">1</button><button id="model">Wonder 4</button></div>
+  <div class="chips" id="chips"></div>
   <span class="hint">ctrl + enter</span><button class="send" id="send" aria-label="undefinedButton"%s>&#8593;</button>
 </div>
 <div id="est" style="display:none;position:fixed;top:200px;left:500px;background:#fff;border:1px solid #999;padding:20px">
@@ -98,25 +105,54 @@ class FakeTopaz:
 </div>
 <script>
 var D = %s, fam = 'Wonder', model = 'Wonder 4', scale = 1, file = null;
-function pop(title, items, anchor, pick) {
-  var old = document.querySelector('.pop'); if (old) old.remove();
-  var p = document.createElement('div'); p.className = 'pop';
+function slug(t) { return t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
+function versions(f) { return f in D.families ? D.families[f] : D.more[f]; }
+function closePop() { var old = document.querySelector('.pop'); if (old) old.remove(); }
+function pop(title, items, anchor, pick) {             // like the real "hover-context": a heading, then plain rows
+  closePop();
+  var p = document.createElement('div'); p.className = 'pop hover-context interactive';
   var h = document.createElement('div'); h.textContent = title; h.style.fontWeight = '700'; p.appendChild(h);
-  items.forEach(function(it){ var b = document.createElement('button'); b.textContent = it;
+  items.forEach(function(it){ var b = document.createElement('div'); b.className = 'opt'; b.textContent = it; b.style.cursor = 'pointer'; b.style.padding = '6px 4px';
     b.onclick = function(ev){ ev.stopPropagation(); pick(it); p.remove(); }; p.appendChild(b); });
   var r = anchor.getBoundingClientRect(); p.style.left = r.left + 'px'; p.style.top = (r.top - 170 + window.scrollY) + 'px';
   document.body.appendChild(p);
 }
+function moreMenu(anchor) {                             // like the real "more-menu": name, description, uses
+  closePop();
+  var p = document.createElement('div'); p.className = 'pop more-menu revealMoreMenu';
+  Object.keys(D.more).forEach(function(f, i){
+    var it = document.createElement('div'); it.className = 'more-item'; it.style.cursor = 'pointer'; it.style.padding = '6px 4px';
+    it.innerHTML = '<div class="name"></div><div class="desc">Does something to images</div><div class="uses">' + (200 - i * 10) + '.4K</div>';
+    it.querySelector('.name').textContent = f;
+    it.onclick = function(ev){ ev.stopPropagation(); setFam(f); p.remove(); };
+    p.appendChild(it);
+  });
+  var r = anchor.getBoundingClientRect(); p.style.left = (r.right + 10) + 'px'; p.style.top = (r.top + window.scrollY) + 'px';
+  document.body.appendChild(p);
+}
 function tabs() {
   var t = document.getElementById('tabs'); t.innerHTML = '';
-  Object.keys(D.families).forEach(function(f){ var b = document.createElement('button'); b.textContent = f;
+  var shown = Object.keys(D.families); if (!(fam in D.families)) shown = shown.concat([fam]);
+  shown.forEach(function(f){ var b = document.createElement('button'); b.textContent = f; b.setAttribute('data-testid', 'workflow-tab-' + slug(f));
     if (f === fam) b.className = 'on'; b.onclick = function(){ setFam(f); }; t.appendChild(b); });
-  var m = document.createElement('button'); m.textContent = 'More +';
-  m.onclick = function(e){ e.stopPropagation(); pop('More', Object.keys(D.more), m, function(f){ setFam(f); }); }; t.appendChild(m);
+  var m = document.createElement('button'); m.textContent = 'More'; m.setAttribute('data-testid', 'workflow-more-button');
+  m.onclick = function(e){ e.stopPropagation(); moreMenu(m); }; t.appendChild(m);
 }
-function setFam(f) { fam = f; var v = D.families[f] || D.more[f]; model = v[0]; document.getElementById('model').textContent = model; tabs(); }
-document.getElementById('scale').onclick = function(e){ e.stopPropagation(); pop('Scale', ['6x','4x','2x','1x'], this, function(s){ scale = parseInt(s); document.getElementById('scale').textContent = scale; }); };
-document.getElementById('model').onclick = function(e){ e.stopPropagation(); pop('Select model', D.families[fam] || D.more[fam], this, function(m){ model = m; document.getElementById('model').textContent = m; }); };
+function chips() {
+  var c = document.getElementById('chips'); c.innerHTML = '';
+  var sc = document.createElement('button'); sc.id = 'scale'; sc.textContent = scale; sc.setAttribute('data-testid', 'param-scale');
+  sc.onclick = function(e){ e.stopPropagation(); pop('Scale', ['6x','4x','2x','1x'], sc, function(s){ if (D.stuck) return; if (D.miss > 0) { D.miss--; return; } setTimeout(function(){ scale = parseInt(s); chips(); }, D.lag); }); };
+  c.appendChild(sc);
+  var v = versions(fam);
+  if (v) {
+    var mc = document.createElement('button'); mc.id = 'model'; mc.textContent = model; mc.setAttribute('data-testid', 'param-select-model');
+    mc.onclick = function(e){ e.stopPropagation(); pop('Select model', v, mc, function(m){ model = m; chips(); }); };
+    c.appendChild(mc);
+  } else {                                              // Bloom 2 and friends: settings, no versions
+    ['Yes', 'Subtle', '4', 'Yes'].forEach(function(t){ var b = document.createElement('button'); b.textContent = t; c.appendChild(b); });
+  }
+}
+function setFam(f) { fam = f; var v = versions(f); model = v ? v[0] : f; tabs(); chips(); }
 document.getElementById('up').onclick = function(){ document.getElementById('file').click(); };
 document.getElementById('file').onchange = function(){ file = this.files[0]; if (!file) return;
   document.getElementById('att').textContent = '1\\n         image attached'; document.getElementById('drop').textContent = file.name; };
@@ -129,9 +165,9 @@ function trySend() { if (!file) return; if (D.ask) { document.getElementById('es
 document.getElementById('est-yes').onclick = function(){ document.getElementById('est').style.display = 'none'; send(); };
 document.getElementById('est-no').onclick = function(){ document.getElementById('est').style.display = 'none'; };
 document.getElementById('send').onclick = trySend;
-document.addEventListener('keydown', function(e){ if (e.ctrlKey && e.key === 'Enter') trySend(); if (e.key === 'Escape') { var p = document.querySelector('.pop'); if (p) p.remove(); } });
+document.addEventListener('keydown', function(e){ if (e.ctrlKey && e.key === 'Enter') trySend(); if (e.key === 'Escape') closePop(); });
 document.addEventListener('click', function(e){ var p = document.querySelector('.pop'); if (p && !p.contains(e.target)) p.remove(); });
-tabs();
+tabs(); chips();
 </script>""" % (' data-testid="submit-button"' if self.testid else '', data)
             return shell(body)
 

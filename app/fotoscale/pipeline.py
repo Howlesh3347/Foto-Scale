@@ -122,10 +122,14 @@ class Pipeline:
                     t.show()                         # 0.1.4: never reloads a page that is already there
                     self.topaz_state.update(error="", checked=time.time())
                 elif name == "refresh_models":
-                    found = t.models()
+                    self.topaz_state.update(reading=True)          # 0.2.3: the page says so while it reads
+                    try:
+                        found = t.models()
+                    finally:
+                        self.topaz_state.update(reading=False)
                     if found:
                         self.settings.update({"topaz_models": found})
-                    self.topaz_state.update(signed_in=True, error="", checked=time.time())
+                    self.topaz_state.update(signed_in=True, error="", checked=time.time(), models_read=time.time())
             except NotSignedIn as e:
                 self.topaz_state.update(signed_in=False, error=str(e), checked=time.time())
             except Exception as e:

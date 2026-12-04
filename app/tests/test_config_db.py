@@ -112,3 +112,41 @@ def test_old_database_is_upgraded_in_place(data_dir):
     old = j.get(1)
     assert old["filename"] == "old.png" and old["state"] == "finished"
     assert set(COLUMNS) <= set(old)
+
+
+# -- 0.2.3: the model list and the chosen model stay sensible
+def test_misread_model_list_is_repaired_on_start(tmp_path):
+    """What 0.2.1 saved on the real server after "Read models from Topaz": Wonder with only itself as version."""
+    import json
+    from fotoscale.config import Settings
+    (tmp_path / "settings.json").write_text(json.dumps({"topaz_family": "Wonder", "topaz_model": "Wonder",
+                                                         "topaz_models": {"Wonder": ["Wonder"], "Bloom 2": ["Bloom 2"]},
+                                                         "capture_token": "fs_keepkeepkeepkeep"}))
+    s = Settings(str(tmp_path)).get()
+    assert s["topaz_models"]["Wonder"] == ["Wonder 4", "Wonder 3.5", "Wonder 3"]
+    assert (s["topaz_family"], s["topaz_model"]) == ("Wonder", "Wonder 4")
+    assert s["capture_token"] == "fs_keepkeepkeepkeep"
+    saved = json.loads((tmp_path / "settings.json").read_text())
+    assert saved["topaz_model"] == "Wonder 4"                                    # written back, so it sticks
+
+
+def test_read_models_are_kept(tmp_path):
+    from fotoscale.config import Settings
+    st = Settings(str(tmp_path))
+    found = {"Wonder": ["Wonder 4", "Wonder 3.5", "Wonder 3"], "Bloom 2": ["Bloom 2"], "Autopilot": ["Autopilot"],
+             "Super Focus v3": ["Super Focus v3", "Super Focus v2"]}
+    st.update({"topaz_models": found})
+    assert st.get()["topaz_models"] == found
+    st.update({"topaz_family": "Super Focus v3", "topaz_model": "Super Focus v2"})
+    assert (st.get()["topaz_family"], st.get()["topaz_model"]) == ("Super Focus v3", "Super Focus v2")
+
+
+def test_chosen_model_follows_the_family(tmp_path):
+    from fotoscale.config import Settings
+    st = Settings(str(tmp_path))
+    st.update({"topaz_family": "Bloom 2"})                                       # the version was still Wonder 4
+    assert st.get()["topaz_model"] == "Bloom 2"
+    st.update({"topaz_family": "Wonder", "topaz_model": "Wonder 9"})             # not a real version
+    assert st.get()["topaz_model"] == "Wonder 4"
+    st.update({"topaz_family": "Gone Model"})                                    # not on the list at all
+    assert (st.get()["topaz_family"], st.get()["topaz_model"]) == ("Wonder", "Wonder 4")

@@ -2,6 +2,25 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.2.3 — 2026-12-04 — Topaz models read right
+- "Read models from Topaz" saved Wonder with only "Wonder" as its version (and made "Wonder" the chosen version, which
+  the next run would have failed on): the real page's version list holds plain rows, not buttons. The driver now
+  finds Topaz's controls by their own data-testid labels (the layout as a fallback), reads the rows' text, treats
+  models without a version chip (Bloom 2) as their own only version, and reads the models under More too (with their
+  versions), so all of them can be chosen.
+- Settings repair themselves: a family saved with only its own name gets the known versions back, and the chosen
+  version always belongs to the chosen model (else its first version: Wonder 4).
+- The Topaz tab says "Reading models from Topaz…" while it reads, and shows the new list when done.
+- Desktop Firefox: the Firefox button starts Firefox's own install (no file to open). Devices says the extension is
+  for computers: phone browsers cannot add extension entries to the long-press menu.
+- The scale (2×, 4×, 6×) could silently stay at 1×: on the real page a click made while the scale list was still
+  sliding in did nothing, and the chip shows the new number a moment later. The driver now lets the list settle,
+  checks the chip actually changed, tries once more, and stops the run with an error rather than sending at the wrong
+  scale.
+- Tests: the fake Topaz now has the real page's labels, plain version rows, Bloom 2 without versions and the More
+  menu with descriptions; the settings repair with the exact data from the real server; a scale chip that updates
+  late, a missed scale pick, and a scale that never changes.
+
 ## 0.2.2 — 2026-12-04 — Extension seen inside the dashboard
 - Foto Scale opened inside the dashboard (a window in its page) said the extension was "not in this browser yet"
   even when it was installed and connected: the extension only marked top-level pages. It now marks frames too, so

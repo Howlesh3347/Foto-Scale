@@ -259,8 +259,10 @@ def create_app(ctx):
             data = extension_zip(kind, address, ctx.settings.get("capture_token"))
         name = "foto-scale-%s-%s.%s" % ("chrome-edge" if kind == "chrome" else "firefox", VERSION,
                                         "zip" if kind == "chrome" else "xpi")
+        # 0.2.3: ?install=1 (desktop Firefox): no "attachment", so Firefox offers to install it instead of saving it
+        how = "inline" if kind == "firefox" and request.query_params.get("install") == "1" else "attachment"
         return Response(data, media_type="application/zip" if kind == "chrome" else "application/x-xpinstall",
-                        headers={"Content-Disposition": 'attachment; filename="%s"' % name, "Cache-Control": "no-store"})
+                        headers={"Content-Disposition": '%s; filename="%s"' % (how, name), "Cache-Control": "no-store"})
 
     async def extension_info(request):
         return JSONResponse({"version": VERSION, "firefox_signed": bool(signed_firefox())})

@@ -155,7 +155,14 @@ class TopazDriver:
             self.pw = self.ctx = self.page = self.human = None
 
     def _goto(self, url):
-        self.page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        for attempt in range(3):
+            try:
+                self.page.goto(url, wait_until="domcontentloaded", timeout=60000)
+                break
+            except Exception as e:                    # 0.2.3: the page moved on by itself just then (a refresh): again
+                if "interrupted by another navigation" not in str(e) or attempt == 2:
+                    raise
+                self.page.wait_for_timeout(400)
         try:
             self.page.wait_for_load_state("networkidle", timeout=15000)
         except Exception:
@@ -177,34 +184,94 @@ class TopazDriver:
             self._role("link", name=WORDS["new"]).count() > 0
 
     # -- reading the model list
-    def models(self):
-        """{family: [versions]} as the page shows them right now."""
+    def models(self, include_more=True):
+        """{family: [versions]} as the page shows them right now. The main row's models, then (include_more) the
+        ones under More. A model without a version list (Bloom 2) is listed with itself as its only version."""
         self.start()
         self._open_new()
         out = {}
-        tabs = self._family_tabs()
-        for name in tabs:
+        for name in self._family_tabs():
             self.human.click(self._tab(name))
-            chip = self._version_chip()
-            versions = []
-            if chip is not None:
-                self.human.click(chip)
-                pop = self._popover(WORDS["select_model"])
-                if pop is not None:
-                    versions = [t.strip() for t in pop.get_by_role("button").filter(visible=True).all_inner_texts() if t.strip()]
-                self.page.keyboard.press("Escape")
-                self.human.pause(0.4)
-            out[name] = versions or [name]
+            out[name] = self._read_versions() or [name]
+        if include_more:
+            for name in self._more_families():
+                try:
+                    self._pick_from_more(name)
+                    out[name] = self._read_versions() or [name]
+                except TopazError:
+                    continue
         return out
 
+    # -- finding the controls: Topaz's own data-testid labels first (read from the real page, 4 Dec 2026), the
+    # layout as it looks otherwise (0.2.3)
+    @staticmethod
+    def _slug(text):
+        return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+    def _testid(self, tid):
+        return self.page.locator('[data-testid="%s"]' % tid).filter(visible=True)
+
     def _family_tabs(self):
-        """The model tabs: the buttons in the row that ends with "More"."""
+        """The model tabs on the main row."""
+        tabs = self.page.locator('[data-testid^="workflow-tab-"]').filter(visible=True)
+        if tabs.count():
+            return [t.strip() for t in tabs.all_inner_texts() if t.strip()]
         more = self._role("button", name=re.compile(r"^\s*%s\b" % WORDS["more"]))
         if more.count() == 0:
             return ["Wonder", "Bloom 2"]
         row = more.first.locator("xpath=..")
         names = [t.strip() for t in row.get_by_role("button").filter(visible=True).all_inner_texts()]
         return [n for n in names if n and not n.startswith(WORDS["more"])] or ["Wonder", "Bloom 2"]
+
+    def _more_button(self):
+        b = self._testid("workflow-more-button")
+        return b if b.count() else self._role("button", name=re.compile(r"^\s*%s\b" % WORDS["more"]))
+
+    def _more_menu(self):
+        """Opens More; returns its menu."""
+        btn = self._more_button()
+        if btn.count() == 0:
+            raise TopazError("the More button was not found")
+        self.human.click(btn.first)
+        menu = self.page.locator('[class*="more-menu"]').filter(visible=True)
+        try:
+            menu.first.wait_for(timeout=8000)
+        except Exception:
+            raise TopazError("the More menu did not open")
+        return menu.first
+
+    @staticmethod
+    def _entry_names(text):
+        """The names in the More menu's text: each model is name / description / use count ("224.2K")."""
+        lines = [l.strip() for l in (text or "").split("\n") if l.strip()]
+        names, i = [], 0
+        while i < len(lines):
+            if i + 2 < len(lines) and re.fullmatch(r"[\d.,]+\s*[KkMm]?", lines[i + 2]):
+                names.append(lines[i]); i += 3
+            elif i + 1 < len(lines) and re.fullmatch(r"[\d.,]+\s*[KkMm]?", lines[i + 1]):
+                names.append(lines[i]); i += 2
+            else:
+                i += 1
+        return names
+
+    def _more_families(self):
+        try:
+            menu = self._more_menu()
+        except TopazError:
+            return []
+        names = self._entry_names(menu.inner_text())
+        self.page.keyboard.press("Escape")
+        self.human.pause(0.4)
+        return names
+
+    def _pick_from_more(self, family):
+        menu = self._more_menu()
+        item = menu.get_by_text(family, exact=True).filter(visible=True)
+        if item.count() == 0:
+            self.page.keyboard.press("Escape")
+            raise TopazError("Topaz has no model called %s" % family)
+        self.human.click(item.first)
+        self.human.pause(0.6)
 
     # -- the steps
     def _open_new(self):
@@ -217,6 +284,9 @@ class TopazDriver:
         self.human.click(new.first)
 
     def _tab(self, family):
+        t = self._testid("workflow-tab-" + self._slug(family))
+        if t.count():
+            return t.first
         t = self._role("button", name=family, exact=True)
         return t.first if t.count() else self._text_of(family, exact=True).first
 
@@ -224,7 +294,34 @@ class TopazDriver:
         h = self._text_of(heading, exact=True)
         if h.count() == 0:
             return None
-        return h.first.locator("xpath=ancestor::*[.//button][1]")
+        # the real page: div.hover-context holding the heading and plain rows; else the nearest box with rows
+        box = h.first.locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' hover-context ') "
+                              "or @role='dialog' or @role='menu' or @role='listbox'][1]")
+        if box.count():
+            return box.first
+        return h.first.locator("xpath=ancestor::*[count(.//*[normalize-space(text())]) > 1][1]")
+
+    def _wait_popover(self, heading, wait=4.0):
+        end = time.time() + wait
+        while True:
+            pop = self._popover(heading)
+            if pop is not None or time.time() > end:
+                return pop
+            time.sleep(0.2)
+
+    def _rows(self, pop, heading):
+        return [l.strip() for l in (pop.inner_text() or "").split("\n") if l.strip() and l.strip() != heading]
+
+    def _read_versions(self):
+        chip = self._version_chip()
+        if chip is None:
+            return []
+        self.human.click(chip)
+        pop = self._popover(WORDS["select_model"])
+        versions = self._rows(pop, WORDS["select_model"]) if pop is not None else []
+        self.page.keyboard.press("Escape")
+        self.human.pause(0.4)
+        return versions
 
     def _chips(self):
         """(scale chip, model chip) under the picture area: the scale chip shows only a number (1, 2, 4, 6)
@@ -241,25 +338,36 @@ class TopazDriver:
         return None, None
 
     def _version_chip(self):
+        c = self._testid("param-select-model")
+        if c.count():
+            return c.first
+        if self._testid("param-scale").count():          # labelled page without a model chip: no versions (Bloom 2)
+            return None
         return self._chips()[1]
 
     def _scale_chip(self):
-        return self._chips()[0]
+        c = self._testid("param-scale")
+        return c.first if c.count() else self._chips()[0]
 
     def choose_model(self, family, model):
         tab = self._tab(family)
-        if tab.count() == 0:                          # not on the main row: it lives under More
-            self.human.click(self._text_of(WORDS["more"], exact=False).first)
-            tab = self._text_of(family, exact=True).first
-        self.human.click(tab)
+        if tab.count() and tab.is_visible():
+            self.human.click(tab)
+        else:                                         # not on the main row: it lives under More
+            self._pick_from_more(family)
         chip = self._version_chip()
-        if chip is not None and (chip.inner_text() or "").strip() != model:
+        if chip is None:
+            if model != family:
+                raise TopazError("%s has no versions on Topaz (asked for %s)" % (family, model))
+            return
+        if (chip.inner_text() or "").strip() != model:
             self.human.click(chip)
             pop = self._popover(WORDS["select_model"])
             if pop is None:
                 raise TopazError("the model list did not open")
-            opt = pop.get_by_role("button", name=model, exact=True).filter(visible=True)
+            opt = pop.get_by_text(model, exact=True).filter(visible=True)
             if opt.count() == 0:
+                self.page.keyboard.press("Escape")
                 raise TopazError("Topaz has no model called %s under %s" % (model, family))
             self.human.click(opt.first)
 
@@ -269,11 +377,24 @@ class TopazDriver:
             raise TopazError("scale button not found")
         if (chip.inner_text() or "").strip() == str(factor):
             return
-        self.human.click(chip)
-        pop = self._popover(WORDS["scale"])
-        if pop is None:
-            raise TopazError("the scale list did not open")
-        self.human.click(pop.get_by_text("%dx" % factor, exact=True).filter(visible=True).first)
+        # The real page slides the list in and updates the chip a moment after the click; a click made while the list
+        # is still moving can miss (seen 4 Dec 2026). So: let it settle, click, check the chip, and try once more.
+        for _ in range(2):
+            pop = self._popover(WORDS["scale"])
+            if pop is None:
+                self.human.click(self._scale_chip())
+                pop = self._wait_popover(WORDS["scale"])
+                if pop is None:
+                    raise TopazError("the scale list did not open")
+            time.sleep(0.8)
+            self.human.click(pop.get_by_text("%dx" % factor, exact=True).filter(visible=True).first)
+            deadline = time.time() + 4
+            while time.time() < deadline:
+                chip = self._scale_chip()
+                if chip is not None and (chip.inner_text() or "").strip() == str(factor):
+                    return
+                time.sleep(0.25)
+        raise TopazError("the scale did not change to %dx" % factor)
 
     def submit(self, path, factor, family="Wonder", model="Wonder 4"):
         """Start one run for one picture. Returns the run's address, used to check on it later."""
