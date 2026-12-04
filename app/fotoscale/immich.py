@@ -86,6 +86,10 @@ class Immich:
             f.write(self._req("GET", "/assets/%s/original" % aid, accept="application/octet-stream"))
         return dst
 
+    def thumbnail(self, aid):
+        """Immich's own small preview of an asset (bytes, JPEG or WebP)."""
+        return self._req("GET", "/assets/%s/thumbnail" % aid, accept="application/octet-stream")
+
     def add_to_album(self, album_id, ids):
         return self._req("PUT", "/albums/%s/assets" % album_id, {"ids": list(ids)})
 

@@ -2,7 +2,7 @@
 
 Behind the Umbrel login (the app proxy):  /  /api/*
 With a Foto Scale token instead (browser extension, phone share sheet; whitelisted in docker-compose.yml):
-  /api/ext/ping  /api/ext/albums  /api/ext/capture
+  /api/ext/ping  /api/ext/albums  /api/ext/capture  /api/ext/jobs  /api/ext/jobs/<id>/thumb
 """
 
 import asyncio
@@ -11,6 +11,7 @@ import os
 import time
 
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.responses import FileResponse, Response, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from starlette.routing import Mount, Route, WebSocketRoute
@@ -98,6 +99,7 @@ def create_app(ctx):
             d = ctx.pipeline.dir_for({"id": jid})
             with open(os.path.join(d, "original"), "wb") as f:
                 f.write(data)
+            await run_in_threadpool(ctx.pipeline.make_thumb, jid, os.path.join(d, "original"))   # 0.2.6: preview now
         ctx.pipeline.wake.set()
         return JSONResponse({"ok": True, "job": jid, "album": album_name or None}, status_code=201)
 
@@ -135,6 +137,70 @@ def create_app(ctx):
             return err("send JSON or a form")
         return await new_job(request, *args)
 
+    # 0.2.6: how pictures are getting on (Harrbor's notifications) and their previews
+    def job_brief(j):
+        return {"id": j["id"], "state": j["state"], "mode": j["mode"], "note": j.get("note") or "",
+                "error": j.get("error") or "", "album": j.get("album_name") or "", "filename": j.get("filename") or "",
+                "thumb": has_thumb(j)}
+
+    def has_thumb(j):
+        return os.path.exists(ctx.pipeline.thumb_path(j["id"])) or bool(
+            (j.get("final_asset") or j.get("orig_asset")) and ctx.settings.get("immich_key"))
+
+    def thumb_file(j):
+        """The job's preview: kept from when it came in, else made once from Immich's own preview (pictures from
+        before 0.2.6), else None."""
+        path = ctx.pipeline.thumb_path(j["id"])
+        if os.path.exists(path):
+            return path
+        for aid in (j.get("final_asset"), j.get("orig_asset")):
+            if not aid:
+                continue
+            try:
+                raw = ctx.pipeline.immich().thumbnail(aid)
+                tmp = path + ".src"
+                with open(tmp, "wb") as f:
+                    f.write(raw)
+                try:
+                    ok = ctx.pipeline.make_thumb(j["id"], tmp)
+                finally:
+                    os.remove(tmp)
+                if ok:
+                    return path
+            except ImmichError:
+                continue
+        return None
+
+    async def send_thumb(jid):
+        j = ctx.jobs.get(jid)
+        if not j:
+            return err("no such job", 404)
+        path = await run_in_threadpool(thumb_file, j)
+        if not path:
+            return err("no preview yet", 404)
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+    async def ext_jobs(request):
+        if not token_ok(request):
+            return err("wrong or missing token", 401)
+        ids = []
+        for part in (request.query_params.get("ids") or "").split(","):
+            if part.strip().isdigit() and len(ids) < 100:
+                ids.append(int(part))
+        out = []
+        for jid in ids:
+            j = ctx.jobs.get(jid)
+            out.append(job_brief(j) if j else {"id": jid, "state": "gone"})
+        return JSONResponse({"jobs": out})
+
+    async def ext_thumb(request):
+        if not token_ok(request):
+            return err("wrong or missing token", 401)
+        return await send_thumb(int(request.path_params["jid"]))
+
+    async def job_thumb(request):
+        return await send_thumb(int(request.path_params["jid"]))
+
     # -- page routes (Umbrel login)
     async def index(request):
         return FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-cache"})
@@ -146,7 +212,7 @@ def create_app(ctx):
         s = ctx.settings.public()
         return JSONResponse({
             "version": VERSION, "counts": ctx.jobs.counts(), "states": STATES, "active": ACTIVE,
-            "jobs": [to_json(j) for j in ctx.jobs.list(int(request.query_params.get("limit", 60)))],
+            "jobs": [dict(to_json(j), thumb=has_thumb(j)) for j in ctx.jobs.list(int(request.query_params.get("limit", 60)))],
             "topaz": ctx.pipeline.topaz_state, "paused": s["paused"],
             "immich_ready": bool(ctx.settings.get("immich_key")),
         })
@@ -194,6 +260,7 @@ def create_app(ctx):
         if j["state"] == "upscaling":
             return err("this picture is in Topaz right now; wait for it to finish")
         ctx.pipeline.cleanup(j)
+        ctx.pipeline.drop_thumb(jid)
         ctx.jobs.delete(jid)
         return JSONResponse({"ok": True})
 
@@ -342,6 +409,7 @@ def create_app(ctx):
         Route("/api/status", status),
         Route("/api/jobs/{jid:int}", job_detail),
         Route("/api/jobs/{jid:int}/retry", job_retry, methods=["POST"]),
+        Route("/api/jobs/{jid:int}/thumb", job_thumb),
         Route("/api/jobs/{jid:int}", job_delete, methods=["DELETE"]),
         Route("/api/upload", upload, methods=["POST"]),
         Route("/api/settings", settings_get),
@@ -356,6 +424,8 @@ def create_app(ctx):
         Route("/api/ext/ping", ext_ping),
         Route("/api/ext/albums", ext_albums),
         Route("/api/ext/capture", ext_capture, methods=["POST"]),
+        Route("/api/ext/jobs", ext_jobs),
+        Route("/api/ext/jobs/{jid:int}/thumb", ext_thumb),
         Mount("/static", StaticFiles(directory=STATIC), name="static"),
     ]
     if have_vnc:
@@ -373,8 +443,8 @@ class NoStore:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
-            return await self.app(scope, receive, send)
+        if scope["type"] != "http" or not scope["path"].startswith("/api/") or scope["path"].endswith("/thumb"):
+            return await self.app(scope, receive, send)          # 0.2.6: previews may be kept by the browser
 
         async def wrapped(msg):
             if msg["type"] == "http.response.start":

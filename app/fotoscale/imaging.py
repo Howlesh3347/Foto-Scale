@@ -32,6 +32,33 @@ def probe(path):
     return {"w": w, "h": h, "fmt": {"JPEG": "jpg", "MPO": "jpg"}.get(fmt, fmt.lower()), "alpha": alpha}
 
 
+THUMB_SIDE = 480                           # 0.2.6: queue cards and Harrbor's notifications
+
+
+def thumbnail(src, dst, side=THUMB_SIDE, quality=78):
+    """A small JPEG of the picture (longest side `side`), turned upright, see-through parts on dark grey. Written
+    whole or not at all. Returns dst."""
+    from PIL import ImageOps
+    with Image.open(src) as im:
+        try:
+            im.draft("RGB", (side * 2, side * 2))           # JPEG: decode at a fraction of the size (fast for big ones)
+        except Exception:
+            pass
+        im = ImageOps.exif_transpose(im)
+        im.thumbnail((side, side), Image.LANCZOS)
+        if im.mode in ("RGBA", "LA", "PA", "P"):
+            im = im.convert("RGBA")
+            bg = Image.new("RGB", im.size, (28, 29, 34))
+            bg.paste(im, mask=im.getchannel("A"))
+            im = bg
+        elif im.mode != "RGB":
+            im = im.convert("RGB")
+        tmp = dst + ".part"
+        im.save(tmp, "JPEG", quality=quality, optimize=True)
+    os.replace(tmp, dst)
+    return dst
+
+
 def taken_date(path):
     """When the picture was taken, from its own photo information (EXIF DateTimeOriginal, else DateTime), as ISO 8601;
     None if it has none. 0.1.6: both copies in Immich get this date, so the finished one sorts next to its original

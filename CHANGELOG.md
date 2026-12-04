@@ -2,6 +2,19 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.2.6 — 2026-12-05 — Previews of each picture
+- Each card in the queue shows a small preview of its picture, enough to recognise it (a quiet placeholder until
+  there is one). Made when the picture comes in (480 px, upright, about 20 KB) and kept after it is finished; pictures
+  from before 0.2.6 get theirs once from Immich's own preview. The page keeps each preview while the queue refreshes,
+  so nothing flickers; a phone gives the name a line of its own.
+- For Harrbor's notifications (kit 2.18.25), with the device token: /api/ext/jobs?ids=... says how each picture is
+  getting on (state, Topaz's percent, problem) and /api/ext/jobs/<id>/thumb gives its preview.
+- Removing a picture removes its preview.
+- Tests: the preview (upright, small, any kind of picture, a broken file leaves nothing), made on upload and for links
+  when fetched, from Immich once for older pictures, token required, the job status Harrbor reads (nothing private in
+  it), the queue cards with and without previews (kept across refreshes, a failed one leaves the placeholder), the
+  phone layout.
+
 ## 0.2.5 — 2026-12-04 — Finished pictures download again
 - A picture could get stuck after Topaz finished it ("Retrying: TargetClosedError: Mouse.move ..." and then Failed with
   "Download.save_as"): on the server Chromium crashed (signal 11) a moment after any download began, which closed the

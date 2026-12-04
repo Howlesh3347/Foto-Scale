@@ -102,6 +102,46 @@ def test_queue_cards_show_each_step(page):
     assert card(page, ids["send"]).locator(".fs-pill", has_text="Library").count() == 1
 
 
+def test_queue_cards_show_a_preview(page, tmp_path):
+    """0.2.6: each card shows a small preview of its picture, enough to recognise it; none yet: a quiet placeholder."""
+    ctx = page.ctx_app
+    ids = seed(ctx)
+    from fotoscale import imaging
+    red = picture(tmp_path / "red.png", 900, 600)
+    imaging.thumbnail(red, ctx.pipeline.thumb_path(ids["finished"]))
+    imaging.thumbnail(red, ctx.pipeline.thumb_path(ids["queued"]))
+    open_page(page)
+    card = page.locator('[data-job="%d"]' % ids["finished"])
+    img = card.locator("[data-testid=job-thumb] img")
+    img.wait_for()
+    page.wait_for_function("e => e.complete && e.naturalWidth > 0", arg=img.element_handle())
+    box = card.locator("[data-testid=job-thumb]").bounding_box()
+    assert 50 <= box["width"] <= 70 and abs(box["width"] - box["height"]) < 1
+    assert img.evaluate("e => e.naturalWidth") == 480
+    none = page.locator('[data-job="%d"] [data-testid=job-thumb]' % ids["send"])
+    assert none.locator("img").count() == 0 and none.is_visible()         # placeholder keeps the cards lined up
+    # the queue is drawn again every few seconds: the same <img> is kept, so it does not load or flicker again
+    page.evaluate("e => { e.dataset.mark = 'kept'; }", img.element_handle())
+    page.evaluate("window.FotoScale.refresh()")
+    page.wait_for_timeout(500)
+    assert card.locator("img[data-mark=kept]").count() == 1
+    # the seeded pictures point at Immich assets that do not exist: their previews answer 404 (the placeholder stays)
+    assert [e for e in page.errors if "404" not in e] == []
+    os.makedirs(SHOTS, exist_ok=True)
+    page.screenshot(path=os.path.join(SHOTS, "queue-previews.png"))
+
+
+def test_preview_that_fails_to_load_leaves_the_placeholder(page):
+    ctx = page.ctx_app
+    jid = ctx.jobs.add(mode="send", filename="ghost.png", state="finished", orig_asset="no-such-asset")
+    open_page(page)
+    thumb = page.locator('[data-job="%d"] [data-testid=job-thumb]' % jid)
+    page.wait_for_function("t => !t.querySelector('img')", arg=thumb.element_handle(), timeout=5000)
+    page.evaluate("window.FotoScale.refresh()")
+    page.wait_for_timeout(500)
+    assert thumb.locator("img").count() == 0                                # not asked again straight away
+
+
 def test_counts(page):
     seed(page.ctx_app)
     open_page(page)

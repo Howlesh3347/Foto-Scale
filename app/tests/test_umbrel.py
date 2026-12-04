@@ -102,9 +102,9 @@ def test_token_routes_are_exactly_the_whitelisted_ones():
     app = create_app(Dummy())
     paths = [r.path for r in app.routes if hasattr(r, "path")]
     ext = [p for p in paths if p.startswith("/api/ext/")]
-    assert set(ext) == {"/api/ext/ping", "/api/ext/albums", "/api/ext/capture"}
+    assert set(ext) == {"/api/ext/ping", "/api/ext/albums", "/api/ext/capture", "/api/ext/jobs", "/api/ext/jobs/{jid:int}/thumb"}
     src = open(os.path.join(APP_DIR, "fotoscale", "server.py")).read()
-    for name in ("ext_ping", "ext_albums", "ext_capture"):
+    for name in ("ext_ping", "ext_albums", "ext_capture", "ext_jobs", "ext_thumb"):
         body = src.split("async def %s" % name)[1].split("async def ")[0]
         assert "token_ok(request)" in body
 

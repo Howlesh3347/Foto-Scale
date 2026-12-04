@@ -88,6 +88,8 @@ class Pipeline:
         self.data_dir = data_dir
         self.work = os.path.join(data_dir, "work")
         os.makedirs(self.work, exist_ok=True)
+        self.thumbs = os.path.join(data_dir, "thumbs")       # 0.2.6: a small preview per picture, kept after it is done
+        os.makedirs(self.thumbs, exist_ok=True)
         self.topaz_factory = topaz_factory
         self.immich_factory = immich_factory or (lambda s: Immich(s["immich_url"], s["immich_key"]))
         self.rng = rng or random.Random()
@@ -142,6 +144,24 @@ class Pipeline:
         os.makedirs(d, exist_ok=True)
         return d
 
+    def thumb_path(self, jid):
+        return os.path.join(self.thumbs, "%d.jpg" % int(jid))
+
+    def make_thumb(self, jid, src):
+        """Best effort: a picture without a preview still goes through."""
+        try:
+            if not os.path.exists(self.thumb_path(jid)):
+                imaging.thumbnail(src, self.thumb_path(jid))
+            return True
+        except Exception:
+            return False
+
+    def drop_thumb(self, jid):
+        try:
+            os.remove(self.thumb_path(jid))
+        except OSError:
+            pass
+
     def immich(self):
         return self.immich_factory(self.settings.get())
 
@@ -187,6 +207,7 @@ class Pipeline:
                 self.jobs.update(job["id"], filename=safe_name(urllib.parse.urlsplit(used).path))
                 job = self.jobs.get(job["id"])
         info = imaging.probe(src)
+        self.make_thumb(job["id"], src)
         name = safe_name(job.get("filename") or "picture")
         ext = {"jpg": ".jpg", "png": ".png", "webp": ".webp", "gif": ".gif"}.get(info["fmt"], "")
         if ext and not name.lower().endswith(ext) and not (ext == ".jpg" and name.lower().endswith(".jpeg")):

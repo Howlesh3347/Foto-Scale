@@ -4,7 +4,7 @@
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
   var T = function (id) { return $('[data-testid="' + id + '"]'); };
-  var S = { settings: null, status: null, albums: [], tokenShown: false, timer: null };
+  var S = { settings: null, status: null, albums: [], tokenShown: false, timer: null, thumbFailed: {} };
 
   var STEP_NAMES = ["Downloaded", "Downscaled", "Upscaled", "Finished"];
   var STEP_OF = { queued: -1, downloaded: 0, downscaled: 1, upscaling: 1, upscaled: 2, finished: 3 };
@@ -64,7 +64,15 @@
       j.state === "failed" ? el("button", { class: "fs-btn fs-btn-sm", text: "Retry", "data-action": "retry", onclick: function (ev) { ev.stopPropagation(); retry(j.id); } }) : null,
       j.state !== "upscaling" ? el("button", { class: "fs-btn fs-btn-sm", text: "Remove", "data-action": "remove", onclick: function (ev) { ev.stopPropagation(); removeJob(j.id); } }) : null
     ]);
+    // 0.2.6: a small preview so the picture is easy to recognise (kept from when it came in, or Immich's own)
+    var thumb = el("div", { class: "fs-thumb", "data-testid": "job-thumb" });
+    if (j.thumb && !(S.thumbFailed[j.id] > Date.now() - 60000)) {
+      var img = thumbImg(j.id);
+      thumb.appendChild(img);
+    }
     return el("div", { class: "fs-job" + (j.state === "failed" ? " is-failed" : ""), "data-job": j.id, "data-state": j.state, onclick: function () { details(j.id); } }, [
+      thumb,
+      el("div", { class: "fs-job-body" }, [
       el("div", { class: "fs-job-top" }, [
         el("span", { class: "fs-job-name", text: j.filename || j.source_url || ("Picture " + j.id) }),
         el("span", { class: "fs-pill" + (j.mode === "process" ? " fs-pill-process" : ""), text: j.mode === "process" ? "Process" : "Send" }),
@@ -73,7 +81,18 @@
       ]),
       el("div", { class: "fs-steps" }, steps),
       note ? el("div", { class: "fs-job-note" + (j.state === "failed" ? " is-bad" : ""), text: note }) : null
+      ])
     ]);
+  }
+  // the queue is drawn again every few seconds: keep each preview's <img> so it is not loaded (and flicker) again
+  var THUMBS = {};
+  function thumbImg(id) {
+    var img = THUMBS[id];
+    if (!img) {
+      img = THUMBS[id] = el("img", { alt: "", loading: "lazy", decoding: "async", src: "/api/jobs/" + id + "/thumb" });
+      img.addEventListener("error", function () { img.remove(); delete THUMBS[id]; S.thumbFailed[id] = Date.now(); });
+    }
+    return img;
   }
   function paintStatus(st) {
     S.status = st;

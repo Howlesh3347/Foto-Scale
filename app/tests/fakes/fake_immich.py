@@ -79,6 +79,20 @@ class FakeImmich:
                 return JSONResponse({"message": "Not found"}, status_code=400)
             return Response(a["data"], media_type="application/octet-stream")
 
+        async def thumbnail(request):
+            a = self.assets.get(request.path_params["aid"])
+            if not a:
+                return JSONResponse({"message": "Not found"}, status_code=400)
+            self.thumb_calls = getattr(self, "thumb_calls", 0) + 1
+            import io
+            from PIL import Image
+            with Image.open(io.BytesIO(a["data"])) as im:
+                im = im.convert("RGB")
+                im.thumbnail((250, 250))
+                buf = io.BytesIO()
+                im.save(buf, "WEBP")
+            return Response(buf.getvalue(), media_type="image/webp")
+
         async def album_add(request):
             al = self.albums.get(request.path_params["aid"])
             if not al:
@@ -139,6 +153,7 @@ class FakeImmich:
             Route("/api/assets/copy", guard(copy), methods=["PUT"]),
             Route("/api/assets/{aid}", guard(asset)),
             Route("/api/assets/{aid}/original", guard(original)),
+            Route("/api/assets/{aid}/thumbnail", guard(thumbnail)),
             Route("/api/albums/{aid}/assets", guard(album_add), methods=["PUT"]),
             Route("/api/stacks", guard(stacks), methods=["POST"]),
             Route("/api/tags", guard(tags_upsert), methods=["PUT"]),
