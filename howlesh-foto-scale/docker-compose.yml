@@ -9,7 +9,7 @@ services:
       PROXY_AUTH_WHITELIST: "/api/ext/*"
 
   web:
-    image: ghcr.io/howlesh3347/foto-scale:0.2.5
+    image: ghcr.io/howlesh3347/foto-scale:0.2.6
     restart: on-failure
     stop_grace_period: 30s
     shm_size: "1gb"

@@ -3,7 +3,7 @@ id: howlesh-foto-scale
 category: files
 name: Foto Scale
 icon: https://raw.githubusercontent.com/Howlesh3347/Foto-Scale/main/howlesh-foto-scale/icon.png
-version: "0.2.5"
+version: "0.2.6"
 tagline: Send artwork to Immich, upscale it with Topaz and optimise it
 description: >-
   Foto Scale takes pictures you send from your browser or phone and puts them in Immich.
@@ -13,9 +13,8 @@ description: >-
   with the original. Each step shows as a tag in Immich: Downloaded, Downscaled, Upscaled,
   Finished.
 releaseNotes: >-
-  Fixes pictures stuck after Topaz finished them (TargetClosedError, then Failed): the finished picture now downloads
-  reliably. Also: all Topaz models and versions can be chosen, the scale is checked, and Share to Harrbor on Android
-  (Devices > Connect Harrbor, inside Harrbor 2.18.24 or newer).
+  Each picture in the queue now shows a small preview. With Harrbor 2.18.25 on Android, every shared picture gets a
+  notification with its preview and a progress bar that follows it through Foto Scale, Topaz's percent included.
 developer: Howlesh
 website: https://github.com/Howlesh3347/Foto-Scale
 dependencies:
