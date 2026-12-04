@@ -93,3 +93,4 @@ a.fs-btn { text-decoration: none; display: inline-flex; align-items: center; }
 .fs-how .fs-mono { color: var(--text); font-size: 12.5px; word-break: break-all; }
 .fs-connect { margin-top: 10px; align-items: center; flex-wrap: wrap; }
 .fs-connect .fs-msg { margin: 0; }
+.fs-row[hidden] { display: none; }

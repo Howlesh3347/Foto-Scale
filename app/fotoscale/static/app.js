@@ -252,7 +252,7 @@
   });
   T("token-new").addEventListener("click", function () {
     api("POST", "/api/settings/token").then(function (r) { T("token").value = r.token; T("token").type = "text"; S.tokenShown = true; T("token-show").textContent = "Hide";
-      dialog("New token", "The old token stops working now. Put the new one in your browser extension and phone."); });
+      dialog("New token", "The old token stops working now. Connect your browser extension and Harrbor again (Devices)."); });
   });
   T("token").type = "password"; T("token").value = "••••••••••••••••";
 
@@ -280,6 +280,38 @@
     T("how-firefox-note").hidden = !!r.firefox_signed;
     T("ext-firefox").textContent = r.firefox_signed ? "Firefox (.xpi, signed)" : "Firefox (.xpi)";
   }).catch(function () {});
+
+  // 0.2.4: Share to Harrbor. Inside the Harrbor app for Android (2.18.24 or newer), Connect Harrbor hands it this
+  // address and the token through a harrbor: link; Harrbor checks the address is on its own dashboard and asks you.
+  var HARRBOR_SHARE = [2, 18, 24];
+  function harrborPhone(ua) {
+    var m = /Harrbor\/(\d+)\.(\d+)\.(\d+)/.exec(ua || "");
+    if (!m || !/Android/.test(ua)) return null;
+    var v = [+m[1], +m[2], +m[3]], ok = true;
+    for (var i = 0; i < 3; i++) { if (v[i] !== HARRBOR_SHARE[i]) { ok = v[i] > HARRBOR_SHARE[i]; break; } }
+    return { version: v.join("."), share: ok };
+  }
+  function goHarrbor(url) {
+    try { window.top.location.href = url; } catch (e) { location.href = url; }
+  }
+  window.FotoScaleHarrbor = { phone: harrborPhone, go: goHarrbor };      // go: replaced by the tests
+  (function () {
+    var h = harrborPhone(navigator.userAgent), out = T("harrbor-msg");
+    if (!h) {
+      out.textContent = "Open Foto Scale in the Harrbor app on your Android phone (install it from your dashboard: Studio > Apps), come to Devices and press Connect Harrbor.";
+    } else if (!h.share) {
+      out.textContent = "This Harrbor (" + h.version + ") is too old for sharing: update it (the dashboard offers the update), then come back here.";
+    } else {
+      T("harrbor-actions").hidden = false;
+      out.textContent = "Harrbor asks you to confirm, then says when it is connected.";
+    }
+    T("harrbor-connect").addEventListener("click", function () {
+      api("GET", "/api/settings/token").then(function (r) {
+        window.FotoScaleHarrbor.go("harrbor:fotoscale?address=" + encodeURIComponent(location.origin) + "&token=" + encodeURIComponent(r.token));
+      }).catch(function (e) { out.textContent = e.message; });
+    });
+    T("harrbor-disconnect").addEventListener("click", function () { window.FotoScaleHarrbor.go("harrbor:fotoscale?address="); });
+  })();
 
   // -- start
   var start = (location.hash || "#queue").slice(1);

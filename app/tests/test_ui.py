@@ -366,3 +366,67 @@ def browser_type_page_firefox_ua(browser, app_server):
     page.wait_for_selector("body[data-ready='1']")
     yield page
     ctx.close()
+
+
+# -- 0.2.4: Share to Harrbor (Harrbor for Android 2.18.24+ takes pictures and links shared from any app)
+
+HARRBOR_UA = "Mozilla/5.0 (Android 15; Mobile; rv:150.0) Gecko/150.0 Firefox/150.0 Harrbor/%s HarrborEdge/24"
+
+
+def devices_as(browser, app_server, ua):
+    ctx = browser.new_context(user_agent=ua, viewport={"width": 412, "height": 900})
+    page = ctx.new_page()
+    page.errors = []
+    page.on("pageerror", lambda e: page.errors.append(str(e)))
+    page.goto(app_server.url + "/#devices")
+    page.wait_for_selector("body[data-ready='1']")
+    page.evaluate("window.went = []; window.FotoScaleHarrbor.go = u => window.went.push(u); 0")
+    return ctx, page
+
+
+def test_connect_harrbor_hands_over_address_and_token(browser, app_server):
+    ctx, page = devices_as(browser, app_server, HARRBOR_UA % "2.18.24-9")
+    try:
+        assert page.get_by_test_id("harrbor-actions").is_visible()
+        page.get_by_test_id("harrbor-connect").click()
+        page.wait_for_function("window.went.length === 1")
+        url = page.evaluate("window.went[0]")
+        import urllib.parse
+        q = urllib.parse.parse_qs(url.split("?", 1)[1])
+        assert url.startswith("harrbor:fotoscale?")
+        assert q["address"] == [app_server.url] and q["token"] == [app_server.ctx.settings.get("capture_token")]
+        page.get_by_test_id("harrbor-disconnect").click()
+        assert page.evaluate("window.went[1]") == "harrbor:fotoscale?address="
+        assert page.errors == []
+    finally:
+        ctx.close()
+
+
+def test_connect_harrbor_after_new_token_uses_the_new_one(browser, app_server):
+    ctx, page = devices_as(browser, app_server, HARRBOR_UA % "2.19.0-1")
+    try:
+        old = app_server.ctx.settings.get("capture_token")
+        new = app_server.ctx.settings.new_token()
+        assert new != old
+        page.get_by_test_id("harrbor-connect").click()
+        page.wait_for_function("window.went.length === 1")
+        assert new in page.evaluate("window.went[0]") and old not in page.evaluate("window.went[0]")
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("ua,shown,says", [
+    (HARRBOR_UA % "2.18.23-8", False, "too old"),
+    (HARRBOR_UA % "2.18.3-2", False, "too old"),
+    (HARRBOR_UA % "3.0.0-1", True, "confirm"),
+    ("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0 Harrbor/2.18.24-9", False, "Android phone"),
+    ("Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36", False, "Android phone"),
+])
+def test_harrbor_card_says_what_to_do(browser, app_server, ua, shown, says):
+    ctx, page = devices_as(browser, app_server, ua)
+    try:
+        assert page.get_by_test_id("harrbor-actions").is_visible() is shown
+        assert says in page.get_by_test_id("harrbor-msg").inner_text()
+        assert page.errors == []
+    finally:
+        ctx.close()

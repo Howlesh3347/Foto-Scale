@@ -2,6 +2,15 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.2.4 — 2026-12-04 — Share to Harrbor
+- Devices has a "Your phone: share pictures to Harrbor" card. Inside Harrbor for Android (2.18.24 or newer) its
+  Connect Harrbor button hands Harrbor this address and the device token (Harrbor checks the address is on its own
+  dashboard and asks you to confirm); Disconnect turns it off. Then share pictures (one or many) or a link from any
+  app to Harrbor and pick Send to Immich or Process and an album. Older Harrbor and other phones are told what to do.
+- New token: the message says to connect the extension and Harrbor again.
+- Tests: Connect Harrbor hands over this address and the current token (also after New token), Disconnect, and the
+  card's message for new Harrbor, too-old Harrbor, Harrbor on Windows and other phones.
+
 ## 0.2.3 — 2026-12-04 — Topaz models read right
 - "Read models from Topaz" saved Wonder with only "Wonder" as its version (and made "Wonder" the chosen version, which
   the next run would have failed on): the real page's version list holds plain rows, not buttons. The driver now
