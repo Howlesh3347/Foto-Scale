@@ -47,9 +47,22 @@ def test_one_picture_one_run(driver, topaz_site, tmp_path):
 
 
 def test_other_model_version_and_scale(driver, topaz_site, tmp_path):
-    driver.submit(picture(tmp_path / "a.png", 300, 200), 6, "Bloom 2", "Bloom 1")
+    driver.submit(picture(tmp_path / "a.png", 300, 200), 6, "Standard Upscaler", "High Fidelity V2")
     r = list(topaz_site.runs.values())[0]
-    assert (r["family"], r["model"], r["scale"]) == ("Bloom 2", "Bloom 1", 6)
+    assert (r["family"], r["model"], r["scale"]) == ("Standard Upscaler", "High Fidelity V2", 6)
+
+
+def test_model_without_versions(driver, topaz_site, tmp_path):
+    """Bloom 2 on the real page has no version chip (creativity settings sit there instead)."""
+    driver.submit(picture(tmp_path / "a.png", 300, 200), 4, "Bloom 2", "Bloom 2")
+    r = list(topaz_site.runs.values())[0]
+    assert (r["family"], r["model"], r["scale"]) == ("Bloom 2", "Bloom 2", 4)
+
+
+def test_asking_a_version_of_a_model_without_versions_is_a_clear_error(driver, tmp_path):
+    with pytest.raises(TopazError) as e:
+        driver.submit(picture(tmp_path / "a.png", 300, 200), 2, "Bloom 2", "Bloom 1")
+    assert "no versions" in str(e.value)
 
 
 def test_wonder_versions(driver, topaz_site, tmp_path):
@@ -59,9 +72,10 @@ def test_wonder_versions(driver, topaz_site, tmp_path):
 
 
 def test_model_under_more(driver, topaz_site, tmp_path):
-    driver.submit(picture(tmp_path / "a.png", 300, 200), 2, "Recover", "Recover 2")
-    r = list(topaz_site.runs.values())[0]
-    assert (r["family"], r["model"]) == ("Recover", "Recover 2")
+    driver.submit(picture(tmp_path / "a.png", 300, 200), 2, "Super Focus v3", "Super Focus v2")
+    driver.submit(picture(tmp_path / "b.png", 300, 200), 2, "Autopilot", "Autopilot")
+    runs = list(topaz_site.runs.values())
+    assert [(r["family"], r["model"]) for r in runs] == [("Super Focus v3", "Super Focus v2"), ("Autopilot", "Autopilot")]
 
 
 def test_unknown_model_is_a_clear_error(driver, tmp_path):
@@ -71,10 +85,27 @@ def test_unknown_model_is_a_clear_error(driver, tmp_path):
 
 
 def test_reads_models_from_page(driver):
+    """0.2.3: what the real page has (found when "Read models from Topaz" saved Wonder: [Wonder])."""
     m = driver.models()
-    assert m["Wonder"] == ["Wonder 4", "Wonder 3.5", "Wonder 3"]
-    assert m["Bloom 2"] == ["Bloom 2", "Bloom 1"]
-    assert "Standard Upscaler" in m and "More +" not in m
+    assert m["Wonder"] == ["Wonder 4", "Wonder 3.5", "Wonder 3"]                  # the list's rows are not buttons
+    assert m["Bloom 2"] == ["Bloom 2"]                                            # no version chip
+    assert m["Standard Upscaler"] == ["Standard V2", "High Fidelity V2"]
+    assert m["Super Focus v3"] == ["Super Focus v3", "Super Focus v2"]           # under More
+    assert m["Autopilot"] == ["Autopilot"] and m["Unblur"] == ["Unblur"]
+    assert "More" not in m and not any(k.endswith("K") or "Does something" in k for k in m)   # not descriptions or counts
+    assert list(m)[:5] == ["Wonder", "Bloom 2", "Standard Upscaler", "Denoise Max", "Photo Restoration"]
+
+
+def test_reads_models_without_more(driver):
+    assert "Autopilot" not in driver.models(include_more=False)
+
+
+def test_more_menu_names():
+    from fotoscale.topaz import TopazDriver
+    text = "Creative Upscaler\nAI Creative Upscaling\n224.2K\nAutopilot\nAuto enhance images\n222.9K\nUnblur\nFix image blur\n79.4K"
+    assert TopazDriver._entry_names(text) == ["Creative Upscaler", "Autopilot", "Unblur"]
+    assert TopazDriver._entry_names("Super Focus v3\n68.4K") == ["Super Focus v3"]
+    assert TopazDriver._entry_names("") == []
 
 
 def test_signed_out_is_reported(driver, topaz_site, tmp_path):
@@ -86,7 +117,7 @@ def test_signed_out_is_reported(driver, topaz_site, tmp_path):
 def test_acts_like_a_person(driver, topaz_site, tmp_path):
     """Every click is a real (trusted) mouse click inside the button, reached by a mouse movement,
     with pauses between steps: no instant, script-made clicks."""
-    driver.submit(picture(tmp_path / "a.png", 300, 200), 4, "Bloom 2", "Bloom 1")
+    driver.submit(picture(tmp_path / "a.png", 300, 200), 4, "Standard Upscaler", "High Fidelity V2")
     time.sleep(0.5)
     # the page itself opens the file picker with a script click on its hidden <input>: that one is the page's, not ours
     clicks = [c for c in topaz_site.clicks if c.get("tag") != "INPUT"]

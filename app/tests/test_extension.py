@@ -416,3 +416,13 @@ def test_release_build_signs_for_firefox():
     assert img["needs"] == ["test", "firefox"] and "needs.test.result == 'success'" in img["if"]
     dl = [s for s in img["steps"] if s.get("uses", "").startswith("actions/download-artifact")][0]
     assert dl["with"]["path"] == "app/extension-signed/" and dl["continue-on-error"] is True
+
+
+def test_firefox_install_link_is_not_an_attachment(app_server):
+    """0.2.3: desktop Firefox installs straight from the link when the answer is not marked as a download."""
+    r = requests.get(app_server.url + "/api/extension/firefox", params={"install": "1"})
+    assert r.headers["content-type"] == "application/x-xpinstall" and r.headers["content-disposition"].startswith("inline;")
+    r = requests.get(app_server.url + "/api/extension/firefox")
+    assert r.headers["content-disposition"].startswith("attachment;")
+    r = requests.get(app_server.url + "/api/extension/chrome", params={"install": "1"})
+    assert r.headers["content-disposition"].startswith("attachment;")            # Chrome's zip is always a download

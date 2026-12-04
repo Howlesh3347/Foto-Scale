@@ -99,6 +99,24 @@ def validate(new, current):
         s[k] = v
     if not s["min_mp"] <= s["target_mp"] <= s["max_mp"]:
         raise SettingsError("target size must sit between the lowest and highest size")
+    tidy_models(s)
+    return s
+
+
+def tidy_models(s):
+    """0.2.3: keep the model list and the chosen model sensible.
+    - A family listed with only its own name where the known list has real versions ("Wonder": ["Wonder"], saved by
+      0.2.1's misread of the real page) gets the known versions back.
+    - The chosen family and version must be on the list: else the family's first version (Wonder 4 for Wonder)."""
+    models = {k: [str(x) for x in v if str(x).strip()] for k, v in (s.get("topaz_models") or {}).items() if isinstance(v, list)}
+    for fam, known in DEFAULTS["topaz_models"].items():
+        if fam not in models or not models[fam] or (models[fam] == [fam] and known != [fam]):
+            models[fam] = list(known)
+    s["topaz_models"] = models
+    if s.get("topaz_family") not in models:
+        s["topaz_family"] = DEFAULTS["topaz_family"]
+    if s.get("topaz_model") not in models[s["topaz_family"]]:
+        s["topaz_model"] = models[s["topaz_family"]][0]
     return s
 
 
@@ -113,6 +131,11 @@ class Settings:
             self.values.update({k: v for k, v in saved.items() if k in DEFAULTS})
         except (OSError, ValueError):
             pass
+        before = json.dumps([self.values.get("topaz_models"), self.values.get("topaz_family"), self.values.get("topaz_model")])
+        tidy_models(self.values)
+        if os.path.exists(self.path) and before != json.dumps([self.values["topaz_models"], self.values["topaz_family"],
+                                                              self.values["topaz_model"]]):
+            self._save()
         if not self.values["capture_token"]:
             self.values["capture_token"] = "fs_" + secrets.token_hex(24)
             self._save()

@@ -287,6 +287,7 @@ def test_commands_run_in_worker(ctx, quick):
     ctx.pipeline.tick()
     assert ctx.settings.get("topaz_models") == {"Wonder": ["Wonder 4", "Wonder 3.5"], "Bloom 2": ["Bloom 2"]}
     assert ctx.pipeline.topaz_state["signed_in"] is True
+    assert ctx.pipeline.topaz_state["reading"] is False and ctx.pipeline.topaz_state["models_read"] > 0   # 0.2.3
 
 
 # -- links from X and Pixiv

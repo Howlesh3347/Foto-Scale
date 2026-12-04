@@ -92,7 +92,8 @@
     if (st.paused) problems.push("Paused: new pictures wait until you press Resume.");
     b.hidden = !problems.length; b.textContent = problems.join(" ");
     var ts = T("topaz-status"), tz = st.topaz || {};
-    if (tz.signed_in === true) { ts.textContent = "Signed in to Topaz."; ts.className = "fs-status is-good"; }
+    if (tz.reading) { ts.textContent = "Reading models from Topaz… (a minute or two: it opens each one, More included)"; ts.className = "fs-status"; }
+    else if (tz.signed_in === true) { ts.textContent = "Signed in to Topaz."; ts.className = "fs-status is-good"; }
     else if (tz.signed_in === false) { ts.textContent = "Not signed in: " + (tz.error || ""); ts.className = "fs-status is-bad"; }
     else if (tz.error) { ts.textContent = tz.error; ts.className = "fs-status is-bad"; }
   }
@@ -173,6 +174,11 @@
     // 0.2.0: the extension downloads come set up with the address this page is open at
     T("ext-chrome").href = "/api/extension/chrome?address=" + encodeURIComponent(location.origin);
     T("ext-firefox").href = "/api/extension/firefox?address=" + encodeURIComponent(location.origin);
+    // 0.2.3: in desktop Firefox, the button starts Firefox's own add-on install (no file to open)
+    if (/Firefox\//.test(navigator.userAgent) && !/Android|Mobile/.test(navigator.userAgent)) {
+      T("ext-firefox").removeAttribute("download");
+      T("ext-firefox").href += "&install=1";
+    }
   }
   function paintModels() {
     var models = (S.settings.topaz_models || {})[T("family").value] || [];
@@ -218,7 +224,20 @@
   });
   T("topaz-view").addEventListener("click", function () { api("POST", "/api/topaz/open_signin").catch(function () {}); });
   T("refresh-models").addEventListener("click", function () {
-    api("POST", "/api/topaz/refresh_models").then(function () { setTimeout(loadSettings, 15000); });
+    // 0.2.3: watch until the reading is done (it opens every model, More included), then show the new list
+    var started = Date.now(), seenReading = false, btn = T("refresh-models");
+    btn.disabled = true;
+    api("POST", "/api/topaz/refresh_models").then(function () {
+      (function poll() {
+        api("GET", "/api/status").then(function (st) {
+          paintStatus(st);
+          var tz = st.topaz || {};
+          if (tz.reading) seenReading = true;
+          var done = (seenReading && !tz.reading) || (tz.models_read && tz.models_read * 1000 > started) || Date.now() - started > 300000;
+          if (done) { btn.disabled = false; loadSettings(); } else setTimeout(poll, 2000);
+        }).catch(function () { btn.disabled = false; });
+      })();
+    }).catch(function () { btn.disabled = false; });
   });
 
   // -- devices

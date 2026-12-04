@@ -113,6 +113,7 @@
         <a class="fs-btn" data-testid="ext-firefox" href="/api/extension/firefox" download>Firefox (.xpi)</a>
       </div>
       <div class="fs-row fs-connect"><button class="fs-btn" data-testid="ext-connect">Connect this browser's extension</button><span class="fs-msg" data-testid="ext-msg"></span></div>
+      <p class="fs-hint" data-testid="ext-phones">On phones, browsers can't add extension entries to the long-press menu (Firefox for Android has no such thing for extensions), so this is for computers. On your phone, sharing a picture to Harrbor will do the same.</p>
       <details class="fs-how" data-testid="how-chrome"><summary>Install in Chrome or Edge</summary>
         <ol>
           <li>Unzip the download. You get a folder called <span class="fs-mono">foto-scale-extension</span>; keep it somewhere it can stay (the browser runs it from there).</li>
@@ -123,7 +124,7 @@
       </details>
       <details class="fs-how" data-testid="how-firefox"><summary>Install in Firefox</summary>
         <ol data-testid="how-firefox-signed" hidden>
-          <li>Open the downloaded <span class="fs-mono">.xpi</span> in Firefox (drag it onto a Firefox window, or open it from the downloads list) and press <b>Add</b>. It is signed by Mozilla, so it stays installed.</li>
+          <li>In Firefox, press <b>Firefox (.xpi, signed)</b> above. Firefox asks whether to allow it: press <b>Continue to installation</b>, then <b>Add</b>. It is signed by Mozilla, so it stays installed. (Saved the file instead? In Firefox open <span class="fs-mono">about:addons</span>, the gear, <b>Install Add-on From File</b>.)</li>
           <li>Come back here and press <b>Connect this browser's extension</b>, then <b>Connect</b> in the page the extension opens.</li>
         </ol>
         <ol data-testid="how-firefox-temp">

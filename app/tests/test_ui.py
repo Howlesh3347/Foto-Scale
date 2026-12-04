@@ -257,6 +257,13 @@ def test_extension_downloads_carry_this_address(page):
     assert dl.value.suggested_filename == "foto-scale-firefox-%s.xpi" % VERSION
 
 
+def test_firefox_button_installs_directly_in_desktop_firefox(browser_type_page_firefox_ua):
+    page = browser_type_page_firefox_ua
+    href = page.get_by_test_id("ext-firefox").get_attribute("href")
+    assert href.endswith("&install=1") and page.get_by_test_id("ext-firefox").get_attribute("download") is None
+    assert "long-press menu" in page.get_by_test_id("ext-phones").inner_text()
+
+
 def test_extension_install_steps_open_and_close(page):
     open_page(page, "#devices")
     for which in ("how-chrome", "how-firefox"):
@@ -347,3 +354,15 @@ def test_open_topaz_browser_asks_worker_and_opens_tab(page):
     assert newtab.value.url.endswith("/vnc/")
     page.wait_for_timeout(300)
     assert "open_signin" in page.ctx_app.pipeline.commands
+
+
+
+@pytest.fixture
+def browser_type_page_firefox_ua(browser, app_server):
+    """The Devices tab as desktop Firefox sees it (its user agent), in this file's browser."""
+    ctx = browser.new_context(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0")
+    page = ctx.new_page()
+    page.goto(app_server.url + "/#devices")
+    page.wait_for_selector("body[data-ready='1']")
+    yield page
+    ctx.close()
