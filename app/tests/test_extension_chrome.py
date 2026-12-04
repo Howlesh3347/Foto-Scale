@@ -41,12 +41,16 @@ def browser_with_extension(app_server, tmp_path):
     opts = dict(headless=True, args=["--disable-extensions-except=" + ext, "--load-extension=" + ext])
     if BROWSER:
         opts["executable_path"] = BROWSER
+    else:
+        opts["channel"] = "chromium"           # the full Chromium: Playwright's headless shell cannot load extensions
     ctx = p.chromium.launch_persistent_context(str(tmp_path / "profile"), **opts)
     try:
         sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker", timeout=15000)
     except Exception:
         ctx.close(); p.stop()
-        pytest.skip("this Chrome does not load unpacked extensions (branded Chrome 137+); CI uses Playwright's Chromium")
+        if os.environ.get("CI"):
+            pytest.fail("the extension did not load in CI's Chromium")
+        pytest.skip("this Chrome does not load unpacked extensions (branded Chrome 137+)")
     yield ctx, sw, sw.url.split("/")[2]
     ctx.close()
     p.stop()
