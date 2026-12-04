@@ -2,6 +2,19 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.2.5 — 2026-12-04 — Finished pictures download again
+- A picture could get stuck after Topaz finished it ("Retrying: TargetClosedError: Mouse.move ..." and then Failed with
+  "Download.save_as"): on the server Chromium crashed (signal 11) a moment after any download began, which closed the
+  whole browser. The browser now never downloads anything itself: pressing Download tells Foto Scale the picture's
+  address and name, and Foto Scale fetches it with the browser's own Topaz sign-in and writes it. Checked on the real
+  server: the 7200x4050 picture (27 MB) that failed came through and finished.
+- A browser that closed or crashed is started afresh for the next try; before, every retry reused the dead one and
+  failed the same way.
+- tools/set-version.py also sets the extension's version.
+- Tests: the download never uses the browser's downloader and keeps the page usable (twice in a row), is fetched with
+  the sign-in cookie, a refused picture is an error and the next try works, a Download that offers nothing times out;
+  a browser that dies while downloading is replaced and the retry finishes the picture (fails on 0.2.4).
+
 ## 0.2.4 — 2026-12-04 — Share to Harrbor
 - Devices has a "Your phone: share pictures to Harrbor" card. Inside Harrbor for Android (2.18.24 or newer) its
   Connect Harrbor button hands Harrbor this address and the device token (Harrbor checks the address is on its own

@@ -340,6 +340,10 @@ class Pipeline:
                 except Exception as e:                # anything unexpected: keep the worker alive
                     self.fail(job, "%s: %s" % (type(e).__name__, e))
                     traceback.print_exc()
+                    if state in ("upscaling", "downscaled"):
+                        # 0.2.5: a browser that closed or crashed (TargetClosedError) is started afresh next time;
+                        # before, every retry reused the dead one and failed the same way
+                        self.close_topaz()
         return moved
 
     def idle_close(self, now=None):

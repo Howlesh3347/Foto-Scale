@@ -1,5 +1,6 @@
 """The real Topaz driver (a real Chromium) against the Topaz stand-in, laid out like the real page."""
 
+import os
 import random
 import time
 
@@ -44,6 +45,47 @@ def test_one_picture_one_run(driver, topaz_site, tmp_path):
     out = driver.download(run, str(tmp_path))
     with Image.open(out) as im:
         assert im.size == (1600, 1000)
+
+
+def test_download_never_uses_the_browsers_downloader(driver, topaz_site, tmp_path):
+    """0.2.5: on the server Chromium crashed (signal 11) a moment after any download started, closing the browser
+    (TargetClosedError on Download.save_as, 4 Dec 2026). The picture is now taken over from Topaz's file address and
+    written by Foto Scale; the browser must not start a download of its own."""
+    run = driver.submit(picture(tmp_path / "w.png", 320, 200), 2, "Wonder", "Wonder 4")
+    wait_done(driver, run)
+    out = driver.download(run, str(tmp_path))
+    # the browser's own attempt (if it starts one) is turned down; Foto Scale fetched the picture, signed in
+    assert topaz_site.file_requests in (1, 2) and topaz_site.file_cookie is True
+    first = topaz_site.file_requests
+    assert os.path.basename(out) == "topaz-w-Wonder_4-2x.png" and not os.path.exists(out + ".part")
+    with Image.open(out) as im:
+        assert im.size == (640, 400)
+    assert driver.page.url == run and not driver.page.is_closed()       # still on the run's page, browser alive
+    out2 = driver.download(run, str(tmp_path))                            # and it works again on the same page
+    assert os.path.getsize(out2) == os.path.getsize(out) and topaz_site.file_requests == 2 * first
+
+
+def test_download_refused_by_topaz_is_an_error(driver, topaz_site, tmp_path):
+    run = driver.submit(picture(tmp_path / "w.png", 200, 120), 2, "Wonder", "Wonder 4")
+    wait_done(driver, run)
+    topaz_site.file_status = 403
+    with pytest.raises(TopazError, match="403"):
+        driver.download(run, str(tmp_path))
+    assert not any(f.startswith("topaz-") for f in os.listdir(tmp_path))
+    topaz_site.file_status = 200
+    assert os.path.exists(driver.download(run, str(tmp_path)))           # the next try works
+
+
+def test_download_that_never_comes_times_out(driver, topaz_site, tmp_path):
+    run = driver.submit(picture(tmp_path / "w.png", 200, 120), 2, "Wonder", "Wonder 4")
+    wait_done(driver, run)
+    driver.page.goto(run)
+    driver.page.evaluate("document.getElementById('dl').onclick = () => {}")      # the button does nothing
+    driver.page.evaluate("document.getElementById('dla').onclick = () => {}")
+    t0 = time.time()
+    with pytest.raises(TopazError, match="did not offer the picture"):
+        driver.download(run, str(tmp_path), wait=3)
+    assert time.time() - t0 < 15
 
 
 def test_other_model_version_and_scale(driver, topaz_site, tmp_path):

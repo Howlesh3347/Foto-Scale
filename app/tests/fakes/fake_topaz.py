@@ -54,6 +54,7 @@ class FakeTopaz:
         self.signed_in = True
         self.ask_estimate = False   # the real page sometimes asks "Proceed without final credit estimates?" first
         self.testid = True          # the real send button carries data-testid="submit-button"
+        self.file_status = 200      # what /api/files answers (the finished picture)
         self.scale_lag = 0          # ms before the scale chip shows a new choice (the real page lags a moment)
         self.scale_stuck = False    # the scale list ignores the click
         self.scale_miss = 0         # how many picks in the scale list are missed (a click while the list slides in)
@@ -169,7 +170,9 @@ document.addEventListener('keydown', function(e){ if (e.ctrlKey && e.key === 'En
 document.addEventListener('click', function(e){ var p = document.querySelector('.pop'); if (p && !p.contains(e.target)) p.remove(); });
 tabs(); chips();
 </script>""" % (' data-testid="submit-button"' if self.testid else '', data)
-            return shell(body)
+            resp = shell(body)
+            resp.set_cookie("topaz_session", "signed-in")      # the sign-in, sent back with every request
+            return resp
 
         async def run_page(request):
             r = self.runs.get(request.path_params["rid"])
@@ -180,7 +183,7 @@ tabs(); chips();
             if done:
                 body = ('<div>1 image attached</div><div>%s</div><div>%s</div><h3>1 of 1 enhanced</h3>'
                         '<div><button id="dl">Download</button> <button id="dla">Download all</button></div>'
-                        '<script>function go(){var a=document.createElement("a");a.href="/api/run/%s/download";'
+                        '<script>function go(){var a=document.createElement("a");a.href="/api/files/%s";'
                         'a.download="";document.body.appendChild(a);a.click();a.remove();}'
                         'document.getElementById("dl").onclick=go;document.getElementById("dla").onclick=go;</script>'
                         % (r["family"], r["model"], request.path_params["rid"]))
@@ -201,6 +204,13 @@ tabs(); chips();
             return JSONResponse({"id": rid})
 
         async def api_download(request):
+            # like the real page (4 Dec 2026): the picture comes from /api/files/<id>, sent with the sign-in cookie
+            self.file_requests = getattr(self, "file_requests", 0) + 1
+            self.file_cookie = request.cookies.get("topaz_session") == "signed-in"
+            if not self.file_cookie:
+                return JSONResponse({"error": "sign in"}, status_code=401)
+            if self.file_status != 200:
+                return JSONResponse({"error": "nope"}, status_code=self.file_status)
             r = self.runs.get(request.path_params["rid"])
             if not r or time.time() - r["started"] < self.process_seconds:
                 return JSONResponse({"error": "not ready"}, status_code=409)
@@ -221,5 +231,5 @@ tabs(); chips();
             return Response(status_code=204)
 
         return Starlette(routes=[Route("/", root), Route("/new", new), Route("/run/{rid}", run_page),
-                                 Route("/api/run", api_run, methods=["POST"]), Route("/api/run/{rid}/download", api_download),
+                                 Route("/api/run", api_run, methods=["POST"]), Route("/api/files/{rid}", api_download),
                                  Route("/log", log, methods=["POST"])])

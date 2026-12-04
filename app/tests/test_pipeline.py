@@ -267,6 +267,45 @@ def test_topaz_browser_restarted_after_error(ctx, quick, tmp_path):
     assert quick.stopped and ctx.pipeline.topaz is None
 
 
+def test_closed_browser_is_started_afresh_and_the_picture_still_arrives(ctx, immich, tmp_path):
+    """0.2.5 (seen on the real server, 4 Dec 2026): Chromium crashed while downloading, Playwright raised
+    TargetClosedError (not a TopazError), and every retry reused the dead browser ("Retrying: TargetClosedError:
+    Mouse.move ..."). Now the browser is started afresh and the retry finishes the picture."""
+    class TargetClosedError(Exception):
+        pass
+    made = []
+
+    def factory(s):
+        t = QuickTopaz()
+        if not made:                                   # the first browser dies while downloading
+            t.runs = shared_runs
+            real = t.download
+
+            def dead(url, dst):
+                t.dead = True
+                raise TargetClosedError("Download.save_as: Target page, context or browser has been closed")
+            t.download = dead
+            t._real = real
+        else:
+            t.runs = shared_runs                       # Topaz still has the finished run
+        made.append(t)
+        return t
+    shared_runs = {}
+    ctx.pipeline.topaz_factory = factory
+    jid = add_file(ctx, picture(tmp_path / "a.png", 1500, 1000))
+    run_until(ctx, jid, "upscaling")
+    for _ in range(3):
+        ctx.pipeline.tick()
+        if ctx.jobs.get(jid)["attempts"]:
+            break
+    j = ctx.jobs.get(jid)
+    assert j["state"] == "upscaling" and j["attempts"] == 1 and "TargetClosedError" in j["error"]
+    assert made[0].stopped and ctx.pipeline.topaz is None            # the dead browser is let go
+    ctx.jobs.update(jid, next_try=0)
+    run_until(ctx, jid, "finished")
+    assert len(made) == 2                                              # a fresh browser did the retry
+
+
 def test_open_signin_shows_topaz(ctx, quick):
     ctx.pipeline.command("open_signin")
     ctx.pipeline.tick()

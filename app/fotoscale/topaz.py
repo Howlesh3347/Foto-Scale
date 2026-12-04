@@ -117,10 +117,11 @@ class TopazDriver:
             return
         from playwright.sync_api import sync_playwright
         self.pw = sync_playwright().start()
-        opts = dict(headless=self.headless, viewport={"width": 1600, "height": 960}, accept_downloads=True,
+        opts = dict(headless=self.headless, viewport={"width": 1600, "height": 960}, accept_downloads=False,
                     locale="en-US", args=["--disable-blink-features=AutomationControlled"])
         if self.browser_path:
             opts["executable_path"] = self.browser_path
+        # accept_downloads=False (0.2.5): see download(); the browser's own downloader crashed it on the server
         self.ctx = self.pw.chromium.launch_persistent_context(os.path.join(self.data_dir, "browser"), **opts)
         self.closed = False
         self.ctx.on("close", lambda *a: setattr(self, "closed", True))     # the window closed in the browser view
@@ -462,20 +463,60 @@ class TopazDriver:
         p = WORDS["percent"].search(text)
         return {"state": "processing", "percent": int(p.group(1)) if p else None}
 
-    def download(self, run_url, dst_dir):
+    def download(self, run_url, dst_dir, wait=180.0):
+        """Press Download on the run's page and save the picture. 0.2.5: the browser never downloads anything itself
+        (it is started with downloads turned off): on the server Chromium crashed (signal 11) a moment after every
+        download began, which closed the whole browser (4 Dec 2026). Pressing Download still tells us the picture's
+        address and name; Foto Scale then fetches it with the browser's own sign-in and writes it."""
         self.start()
         if self.page.url != run_url:
             self._goto(run_url)
         btn = self._role("button", name=WORDS["download"], exact=True)
         if btn.count() == 0:
             btn = self._text_of(WORDS["download"], exact=True)
-        with self.page.expect_download(timeout=180000) as dl:
-            self.human.click(btn.first)
+        try:
+            with self.page.expect_download(timeout=int(min(wait, 60) * 1000)) as dl:
+                self.human.click(btn.first)
+        except Exception as e:
+            if "Timeout" in type(e).__name__ or "Timeout" in str(e):
+                raise TopazError("Topaz did not offer the picture after Download was pressed")
+            raise
         d = dl.value
-        dst = os.path.join(dst_dir, "topaz-" + (d.suggested_filename or "result.png"))
-        d.save_as(dst)
+        url, name = d.url, _attachment_name('filename="%s"' % (d.suggested_filename or ""), d.url)
+        try:
+            d.cancel()
+        except Exception:
+            pass
+        r = self.ctx.request.get(url, timeout=int(wait * 1000), fail_on_status_code=False)
+        try:
+            if not r.ok:
+                raise TopazError("Topaz answered %d for the picture" % r.status)
+            body = r.body()
+        finally:
+            r.dispose()
+        if not body:
+            raise TopazError("Topaz sent an empty picture")
+        dst = os.path.join(dst_dir, "topaz-" + name)
+        with open(dst + ".part", "wb") as f:
+            f.write(body)
+        os.replace(dst + ".part", dst)
         self.human.pause(0.6)
         return dst
+
+
+def _attachment_name(disposition, url):
+    """The file name from a Content-Disposition header (filename*=UTF-8''... or filename="..."), else the address."""
+    from urllib.parse import unquote, urlparse
+    m = re.search(r"filename\*\s*=\s*[^']*''([^;]+)", disposition or "", re.I)
+    name = unquote(m.group(1).strip().strip('"')) if m else ""
+    if not name:
+        m = re.search(r'filename\s*=\s*"([^"]*)"', disposition or "", re.I) or re.search(r"filename\s*=\s*([^;]+)", disposition or "", re.I)
+        name = m.group(1).strip() if m else ""
+    if not name:
+        name = os.path.basename(urlparse(url).path)
+    name = os.path.basename(name.replace("\\", "/")).strip().lstrip(".")
+    name = re.sub(r"[\x00-\x1f/:*?\"<>|]", "", name)[:120]
+    return name or "result.png"
 
 
 def human_gap(rng=None, lo=4.0, hi=14.0):
