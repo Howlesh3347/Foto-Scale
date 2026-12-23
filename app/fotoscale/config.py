@@ -10,7 +10,8 @@ DOWNSCALERS = ["lanczos3", "catmull-rom", "magic-kernel-sharp", "area"]
 OUTPUT_FORMATS = ["webp", "match"]          # match: JPG originals become jpegli JPG, the rest WebP
 
 DEFAULTS = {
-    "immich_url": "http://immich_server_1:2283",
+    # 0.3.0: Immich as Harrbor's server runs it; reached inside the server, so Immich can stay behind the sign-in
+    "immich_url": os.environ.get("FOTOSCALE_IMMICH_URL") or "http://immich_migrated-immich-1:2283",
     "immich_key": "",
     "capture_token": "",                    # filled in on first start
     "topaz_url": "https://app.topazlabs.com/",

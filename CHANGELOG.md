@@ -2,6 +2,13 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.3.0 — 2026-12-24 — On Harrbor's server
+- Runs on Harrbor's new server (arm64) and installs from Harrbor's App store. The Umbrel store package is gone.
+- Finds Immich by itself inside the server; `FOTOSCALE_IMMICH_URL` changes that.
+- cjpegli is built from source, as Google publishes it for Intel processors only.
+- The "share pictures to Harrbor" card is gone: it was for the previous Harrbor for Android.
+- Tests: the image is arm64, cjpegli and the Topaz browser run in it, the Immich address, versions in step.
+
 ## 0.2.6 — 2026-12-05 — Previews of each picture
 - Each card in the queue shows a small preview of its picture, enough to recognise it (a quiet placeholder until
   there is one). Made when the picture comes in (480 px, upright, about 20 KB) and kept after it is finished; pictures

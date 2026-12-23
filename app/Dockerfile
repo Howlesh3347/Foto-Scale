@@ -1,17 +1,23 @@
 # Foto Scale: Python + a real Chromium (Playwright), a virtual screen and noVNC for signing in to Topaz,
 # libvips for Magic Kernel Sharp and Google's jpegli for JPG output.
+# cjpegli is only published for Intel processors, so it is built here.
+FROM ubuntu:24.04 AS jpegli
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build clang libpng-dev zlib1g-dev
+RUN git clone -q --depth 1 --branch v0.11.1 --recurse-submodules --shallow-submodules https://github.com/libjxl/libjxl /src \
+    && CC=clang CXX=clang++ cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF \
+        -DJPEGXL_ENABLE_BENCHMARK=OFF -DJPEGXL_ENABLE_EXAMPLES=OFF -DJPEGXL_ENABLE_MANPAGES=OFF -DJPEGXL_ENABLE_DOXYGEN=OFF \
+        -DJPEGXL_ENABLE_JNI=OFF -DJPEGXL_ENABLE_OPENEXR=OFF -DJPEGXL_ENABLE_SJPEG=OFF -DJPEGXL_ENABLE_PLUGINS=OFF -DJPEGXL_ENABLE_VIEWERS=OFF \
+    && ninja -C /build cjpegli && strip -o /cjpegli /build/tools/cjpegli
+
 FROM mcr.microsoft.com/playwright/python:v1.63.0-noble
 
 ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 FOTOSCALE_DATA=/data FOTOSCALE_PORT=8765 \
     FOTOSCALE_NOVNC=/usr/share/novnc PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        xvfb x11vnc novnc websockify libvips42 fonts-noto-cjk curl ca-certificates \
+        xvfb x11vnc novnc websockify libvips42 libpng16-16t64 fonts-noto-cjk curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-ARG JXL=0.11.1
-RUN curl -fsSL "https://github.com/libjxl/libjxl/releases/download/v${JXL}/jxl-linux-x86_64-static-v${JXL}.tar.gz" \
-        | tar -xz -C /tmp && install -m 755 "$(find /tmp -name cjpegli -type f | head -1)" /usr/local/bin/cjpegli \
-    && rm -rf /tmp/* && cjpegli --version >/dev/null 2>&1 || true
+COPY --from=jpegli /cjpegli /usr/local/bin/cjpegli
 
 WORKDIR /app
 COPY requirements.txt .

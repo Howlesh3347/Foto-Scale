@@ -283,7 +283,7 @@ def test_the_preset_file_in_the_source_is_empty():
 
 # -- the downloads in Foto Scale > Devices
 def test_chrome_download_is_set_up(app_server):
-    r = requests.get(app_server.url + "/api/extension/chrome", params={"address": "https://howlesh-foto-scale.harrbor.com/"})
+    r = requests.get(app_server.url + "/api/extension/chrome", params={"address": "https://foto-scale.harrbor.com/"})
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
     from fotoscale import VERSION
     assert r.headers["content-disposition"] == 'attachment; filename="foto-scale-chrome-edge-%s.zip"' % VERSION
@@ -292,7 +292,7 @@ def test_chrome_download_is_set_up(app_server):
     assert all(n.startswith("foto-scale-extension/") for n in names)           # one folder, for "Load unpacked"
     assert "foto-scale-extension/manifest.json" in names and "foto-scale-extension/icons/128.png" in names
     c = json.loads(z.read("foto-scale-extension/config.json"))
-    assert c == {"address": "https://howlesh-foto-scale.harrbor.com", "token": app_server.ctx.settings.get("capture_token")}
+    assert c == {"address": "https://foto-scale.harrbor.com", "token": app_server.ctx.settings.get("capture_token")}
     assert names.count("foto-scale-extension/config.json") == 1
 
 
@@ -318,15 +318,6 @@ def test_download_refuses_odd_addresses(app_server, addr):
 
 def test_download_unknown_kind(app_server):
     assert requests.get(app_server.url + "/api/extension/safari").status_code == 404
-
-
-def test_downloads_need_the_umbrel_login():
-    """They hold the token: Umbrel's login guards them (only /api/ext/* is open to the token)."""
-    import yaml
-    c = yaml.safe_load(open(os.path.join(os.path.dirname(APP), "howlesh-foto-scale", "docker-compose.yml")))
-    pattern = c["services"]["app_proxy"]["environment"]["PROXY_AUTH_WHITELIST"]
-    assert fnmatch("/api/ext/capture", pattern) and fnmatch("/api/ext/albums", pattern)
-    assert not fnmatch("/api/extension/chrome", pattern) and not fnmatch("/api/extension/firefox", pattern)
 
 
 def test_image_carries_the_extension():

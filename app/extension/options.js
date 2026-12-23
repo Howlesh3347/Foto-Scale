@@ -29,7 +29,7 @@ async function load() {
 
 async function save() {
   const address = normal($("address").value), token = $("token").value.trim();
-  if (!valid(address)) { say("Enter the Foto Scale address, like https://howlesh-foto-scale.harrbor.com", "bad"); return; }
+  if (!valid(address)) { say("Enter the Foto Scale address, like https://foto-scale.harrbor.com", "bad"); return; }
   if (!/^fs_[A-Za-z0-9_-]{8,}$/.test(token)) { say("Enter the device token from Foto Scale > Devices (it starts with fs_).", "bad"); return; }
   $("address").value = address;
   $("save").disabled = true; say("Testing…");

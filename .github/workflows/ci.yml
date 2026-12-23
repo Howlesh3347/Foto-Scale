@@ -25,7 +25,7 @@ jobs:
           python -m playwright install --with-deps chromium
           # Chrome for Testing for the extension tests (it loads unpacked extensions; branded Chrome no longer does)
           npx --yes @puppeteer/browsers install chrome@stable --path "$HOME/cft" | tail -1 | awk '{print "FOTOSCALE_EXT_BROWSER="$2}' >> "$GITHUB_ENV"
-      - name: All tests (functions, Topaz driver, page, looks, Umbrel package)
+      - name: All tests (functions, Topaz driver, page, looks, package)
         env:
           BASELINE_SET: ci
         run: cd app && python -m pytest -q --maxfail=20
@@ -64,7 +64,7 @@ jobs:
     needs: [test, firefox]
     # a failed signing shows red but does not hold the release back (the image then offers the unsigned file)
     if: github.event_name == 'push' && !cancelled() && needs.test.result == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm          # Harrbor's server is arm64
     steps:
       - uses: actions/checkout@v4
       - name: The signed Firefox extension, if there is one
@@ -95,7 +95,9 @@ jobs:
           curl -fs http://127.0.0.1:8765/api/health | grep -q '"ok":true'
           curl -fs http://127.0.0.1:8765/ | grep -q "Foto Scale"
           curl -fs -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/vnc/ | grep -q 302
-          docker exec fs sh -c 'cjpegli --version >/dev/null 2>&1 || cjpegli 2>&1 | grep -qi usage'
+          docker exec fs python3 -c "from PIL import Image; Image.new('RGB', (64, 64), 'red').save('/tmp/t.png')"
+          docker exec fs cjpegli /tmp/t.png /tmp/t.jpg
+          docker exec fs python3 -c "from playwright.sync_api import sync_playwright as p; x=p().start(); b=x.chromium.launch(headless=False, env={'DISPLAY': ':99'}); print(b.version); b.close(); x.stop()"
           docker exec fs python3 -c "import pyvips, websockets, playwright; print('ok')"
           docker logs fs
       - name: Publish

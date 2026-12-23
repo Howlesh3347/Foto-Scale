@@ -1,13 +1,15 @@
 # Foto Scale
 
-An Umbrel community app store with one app, **Foto Scale**: send artwork from your browser or phone to Immich,
-and optionally upscale it with the Topaz web app and optimise it.
+Runs on Harrbor's server: send artwork from your browser to Immich, and optionally upscale it with the Topaz web app
+and optimise it.
 
-## Install on umbrelOS
-1. App Store → ⋯ (top right) → **Community App Stores** → paste `https://github.com/Howlesh3347/Foto-Scale` → Add.
-2. Open **Howlesh Apps** → **Foto Scale** → Install. Immich must be installed.
-3. Open Foto Scale → **Settings**: paste an Immich API key (permissions below) → Test connection → Save.
-4. **Topaz** tab → *Open Topaz browser* → sign in to Topaz once → *Check sign-in*.
+## Install
+1. In Harrbor: App store > **Foto Scale** > Install. Immich must be installed.
+2. Open Foto Scale > **Settings**: paste an Immich API key (permissions below) > Test connection > Save.
+3. **Topaz** tab > *Open Topaz browser* > sign in to Topaz once > *Check sign-in*.
+
+The store entry is in the Harrbor repository, `server/app-store/apps/foto-scale`. The page is behind the Harrbor
+sign-in; only `/api/ext/*` skips it, and asks for the Foto Scale token instead. Immich is reached inside the server.
 
 Immich API key permissions: `asset.read`, `asset.view`, `asset.download`, `asset.upload`, `asset.copy`, `album.read`,
 `albumAsset.create`, `stack.create`, `tag.read`, `tag.create`, `tag.asset`.
@@ -24,7 +26,7 @@ Immich API key permissions: `asset.read`, `asset.view`, `asset.download`, `asset
   to a Chrome/Chromium path, or `python -m playwright install chromium`).
 - Every change: add tests, bump with `python3 tools/set-version.py X.Y.Z`, add a `CHANGELOG.md` entry.
 - GitHub Actions runs every test on each push and, when they pass, builds, smoke-tests and publishes
-  `ghcr.io/howlesh3347/foto-scale:<version>`.
+  `ghcr.io/howlesh3347/foto-scale:<version>` for arm64.
 - Page looks are checked against saved screenshots (`app/tests/baselines/`); run with `UPDATE_BASELINES=1` to accept
   an intended change.
 

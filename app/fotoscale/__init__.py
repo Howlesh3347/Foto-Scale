@@ -1,3 +1,3 @@
 """Foto Scale: send artwork to Immich, upscale it with Topaz, optimise it."""
 
-VERSION = "0.2.6"
+VERSION = "0.3.0"
