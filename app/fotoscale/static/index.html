@@ -100,16 +100,10 @@
 
   <section class="fs-pane" data-pane="devices">
     <div class="fs-card">
-      <h2>Token for the extension and your phone</h2>
-      <p class="fs-hint">They use this token instead of your Umbrel login. Anyone with it can add pictures, so keep it private.</p>
+      <h2>Token for the browser extension</h2>
+      <p class="fs-hint">The extension uses this token instead of your Harrbor sign-in. Anyone with it can add pictures, so keep it private.</p>
       <div class="fs-row"><input class="fs-input fs-mono" data-testid="token" readonly><button class="fs-btn" data-testid="token-show">Show</button><button class="fs-btn" data-testid="token-copy">Copy</button><button class="fs-btn fs-btn-bad" data-testid="token-new">New token</button></div>
       <label class="fs-label">Foto Scale address<input class="fs-input fs-mono" data-testid="address" readonly></label>
-    </div>
-    <div class="fs-card" data-testid="harrbor-card">
-      <h2>Your phone: share pictures to Harrbor</h2>
-      <p class="fs-hint fs-hint-top">On Android, share a picture (or many) or a link from any app to <b>Harrbor</b> and choose <b>Send to Immich</b> or <b>Process</b> and an album. Connect Harrbor once from here, inside the Harrbor app.</p>
-      <div class="fs-row" data-testid="harrbor-actions" hidden><button class="fs-btn fs-btn-gold" data-testid="harrbor-connect">Connect Harrbor</button><button class="fs-btn" data-testid="harrbor-disconnect">Disconnect</button></div>
-      <p class="fs-hint" data-testid="harrbor-msg"></p>
     </div>
     <div class="fs-card" data-testid="extension-card">
       <h2>Browser extension: right-click a picture to send it here</h2>
@@ -119,7 +113,7 @@
         <a class="fs-btn" data-testid="ext-firefox" href="/api/extension/firefox" download>Firefox (.xpi)</a>
       </div>
       <div class="fs-row fs-connect"><button class="fs-btn" data-testid="ext-connect">Connect this browser's extension</button><span class="fs-msg" data-testid="ext-msg"></span></div>
-      <p class="fs-hint" data-testid="ext-phones">On phones, browsers can't add extension entries to the long-press menu (Firefox for Android has no such thing for extensions), so this is for computers. On your phone, sharing a picture to Harrbor will do the same.</p>
+      <p class="fs-hint" data-testid="ext-phones">On phones, browsers can't add extension entries to the long-press menu (Firefox for Android has no such thing for extensions), so this is for computers.</p>
       <details class="fs-how" data-testid="how-chrome"><summary>Install in Chrome or Edge</summary>
         <ol>
           <li>Unzip the download. You get a folder called <span class="fs-mono">foto-scale-extension</span>; keep it somewhere it can stay (the browser runs it from there).</li>

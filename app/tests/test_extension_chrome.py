@@ -128,11 +128,11 @@ def test_settings_page_says_what_is_wrong(browser_with_extension):
     page.fill("#address", "not an address at all")
     page.click("#save")
     assert "Enter the Foto Scale address" in page.inner_text("#status")
-    page.fill("#address", "howlesh-foto-scale.harrbor.com")            # no https:// — it is added
+    page.fill("#address", "foto-scale.harrbor.com")            # no https:// — it is added
     page.fill("#token", "abc")
     page.click("#save")
     assert "starts with fs_" in page.inner_text("#status")
-    assert page.input_value("#address") == "howlesh-foto-scale.harrbor.com"
+    assert page.input_value("#address") == "foto-scale.harrbor.com"
     page.fill("#token", "fs_wrongwrongwrongwrongwrong")
     page.fill("#address", "http://127.0.0.1:9")
     page.click("#save")
@@ -222,9 +222,9 @@ def test_devices_page_without_the_extension(app_server, tmp_path):
 # -- 0.2.2: Foto Scale shown inside the dashboard (a frame), and "already connected" on the Devices page
 @pytest.fixture
 def dashboard(app_server):
-    """A page like the Umbrel dashboard on another address, showing Foto Scale's Devices tab in a window (iframe)."""
+    """A page like a dashboard on another address, showing Foto Scale's Devices tab in a window (iframe)."""
     async def page(request):
-        return HTMLResponse('<!doctype html><title>Umbrel</title><iframe id="win" src="%s/#devices" '
+        return HTMLResponse('<!doctype html><title>Dashboard</title><iframe id="win" src="%s/#devices" '
                             'style="width:1200px;height:800px"></iframe>' % app_server.url)
     with Server(Starlette(routes=[Route("/", page)])) as srv:
         yield srv

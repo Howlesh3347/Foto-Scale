@@ -1,7 +1,7 @@
 """The web page and API.
 
-Behind the Umbrel login (the app proxy):  /  /api/*
-With a Foto Scale token instead (browser extension, phone share sheet; whitelisted in docker-compose.yml):
+Behind the Harrbor sign-in:  /  /api/*
+With a Foto Scale token instead (browser extension, phone share sheet; let through by harrbor-routes.yml in the Harrbor repo):
   /api/ext/ping  /api/ext/albums  /api/ext/capture  /api/ext/jobs  /api/ext/jobs/<id>/thumb
 """
 
@@ -201,7 +201,7 @@ def create_app(ctx):
     async def job_thumb(request):
         return await send_thumb(int(request.path_params["jid"]))
 
-    # -- page routes (Umbrel login)
+    # -- page routes (Harrbor sign-in)
     async def index(request):
         return FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-cache"})
 
@@ -343,7 +343,7 @@ def create_app(ctx):
     async def vnc_index(request):
         if not have_vnc:
             return HTMLResponse("<p style='font-family:system-ui'>The Topaz browser view is only available inside the "
-                                "Foto Scale app on your Umbrel.</p>", status_code=404)
+                                "Foto Scale app on your server.</p>", status_code=404)
         ctx.pipeline.command("open_signin")      # 0.1.4: opening the view opens the browser (see vnc_ws)
         return RedirectResponse("/vnc/vnc.html?path=vnc/websockify&autoconnect=1&resize=scale&reconnect=1"
                                 "&show_dot=1&quality=6&compression=6", status_code=302)

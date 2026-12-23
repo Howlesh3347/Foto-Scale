@@ -1,5 +1,5 @@
 """0.2.6: a small preview per picture (queue cards, Harrbor's notifications) and the job status Harrbor follows.
-  /api/jobs/<id>/thumb          behind the Umbrel login (the page)
+  /api/jobs/<id>/thumb          behind the Harrbor sign-in (the page)
   /api/ext/jobs?ids=1,2         with the device token: how each picture is getting on
   /api/ext/jobs/<id>/thumb      with the device token: its preview"""
 

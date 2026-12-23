@@ -133,7 +133,7 @@ def test_topaz_commands(app_server):
 
 def test_vnc_page_when_not_in_container(app_server):
     r = requests.get(app_server.url + "/vnc/", allow_redirects=False)
-    assert r.status_code == 404 and "Umbrel" in r.text
+    assert r.status_code == 404 and "your server" in r.text
 
 
 def test_vnc_page_in_container(ctx, tmp_path, monkeypatch):

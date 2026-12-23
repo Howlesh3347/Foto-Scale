@@ -1,4 +1,4 @@
-/* Foto Scale for Chrome, Edge and Firefox: right-click a picture to send it to Foto Scale on your Umbrel.
+/* Foto Scale for Chrome, Edge and Firefox: right-click a picture to send it to Foto Scale on your server.
 
    Two entries in the picture's menu, each with your Immich albums under it ("Library" first, no album):
      Download and Send to Harrbor       the picture goes into Immich as it is
