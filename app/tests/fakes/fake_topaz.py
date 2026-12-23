@@ -52,6 +52,7 @@ document.addEventListener('click', function(e){
 class FakeTopaz:
     def __init__(self, process_seconds=2.0):
         self.signed_in = True
+        self.guest = False          # the tools shown without a sign-in, as Topaz does (seen 24 Dec 2026)
         self.ask_estimate = False   # the real page sometimes asks "Proceed without final credit estimates?" first
         self.testid = True          # the real send button carries data-testid="submit-button"
         self.file_status = 200      # what /api/files answers (the finished picture)
@@ -72,6 +73,8 @@ class FakeTopaz:
             ghost = ('<div style="display:none" aria-hidden="true"><div>1 image attached</div><span>ctrl + enter</span>'
                      '<button>Upload</button><a href="/new">New</a><button>Download</button><h3>1 of 1 enhanced</h3>'
                      '<button>Wonder</button><button>2</button><button>Wonder 4</button></div>')
+            if self.guest:
+                side += '<button data-testid="page-header-login">Log in</button>'
             return HTMLResponse("<!DOCTYPE html><html><head><title>%s</title><style>%s</style></head><body>%s%s<main>%s</main>"
                                 "<script>%s</script></body></html>" % (title, STYLE, ghost, side, body, PAGE_JS))
 

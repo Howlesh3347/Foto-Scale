@@ -176,9 +176,15 @@ class TopazDriver:
         except Exception:
             return ""
 
+    def _guest(self):
+        """0.3.1: Topaz shows its tools to visitors too, with a Log in button at the top and a sign-up window."""
+        return self._testid("page-header-login").count() + self._testid("sign-up-button").count() > 0
+
     def signed_in(self):
         self.start()
         self._goto(self.url)
+        if self._guest():
+            return False
         return self._text_of(WORDS["new"], exact=True).count() > 0 and \
             self._text_of(WORDS["upload"], exact=True).count() + \
             self._role("button", name=WORDS["new"]).count() + \
@@ -277,7 +283,8 @@ class TopazDriver:
     # -- the steps
     def _open_new(self):
         self._goto(self.url)
-        if WORDS["signin"].search(self._text()) and self._text_of(WORDS["new"], exact=True).count() == 0:
+        if self._guest() or (WORDS["signin"].search(self._text())
+                             and self._text_of(WORDS["new"], exact=True).count() == 0):
             raise NotSignedIn("Topaz is not signed in: open Foto Scale > Topaz and sign in once")
         new = self._role("link", name=WORDS["new"], exact=True)
         if new.count() == 0:

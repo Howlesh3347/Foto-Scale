@@ -2,6 +2,11 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.3.1 — 2026-12-24 — Topaz sign-in is read right
+- Topaz now shows its tools to visitors, so Foto Scale said "signed in" when it was not. It looks for Topaz's Log in
+  button and sign-up window, and asks you to sign in before it starts a picture.
+- Tests: the tools shown without a sign-in, for the check, the model list and a picture.
+
 ## 0.3.0 — 2026-12-24 — On Harrbor's server
 - Runs on Harrbor's new server (arm64) and installs from Harrbor's App store. The Umbrel store package is gone.
 - Finds Immich by itself inside the server; `FOTOSCALE_IMMICH_URL` changes that.
