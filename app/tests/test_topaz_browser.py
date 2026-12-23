@@ -34,6 +34,18 @@ def test_signed_in(driver, topaz_site):
     assert driver.signed_in() is False
 
 
+def test_tools_shown_to_visitors_are_not_a_sign_in(driver, topaz_site, tmp_path):
+    """Topaz shows New, Upload and every model without a sign-in: that was read as signed in (0.3.1)."""
+    topaz_site.guest = True
+    assert driver.signed_in() is False
+    with pytest.raises(NotSignedIn):
+        driver.models()
+    with pytest.raises(NotSignedIn):
+        driver.submit(picture(tmp_path / "a.png", 300, 200), 2, "Wonder", "Wonder 4")
+    topaz_site.guest = False
+    assert driver.signed_in() is True
+
+
 def test_one_picture_one_run(driver, topaz_site, tmp_path):
     src = picture(tmp_path / "down.png", 400, 250)
     run = driver.submit(src, 4, "Wonder", "Wonder 4")
