@@ -2,6 +2,9 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.4.1 — 2026-12-27 — Old tags cleared away
+- Downloaded, Downscaled and Upscaled, which nothing uses any more, are removed from Immich. The pictures stay.
+
 ## 0.4.0 — 2026-12-27 — Gigapixel on the PC
 - Four choices everywhere: Save, Upscale, Upscale and reduce size, Reduce size. Extensions from before go on working.
 - Upscaling is done by Topaz Gigapixel on your PC, worked by Harrbor there: Wonder 4, 6x and cloud render unless you

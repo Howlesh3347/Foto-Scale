@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 
 from . import imaging
-from .config import LONGEST_SIDE, ORDERS, TAGS
+from .config import LONGEST_SIDE, OLD_TAGS, ORDERS, TAGS
 from .immich import Immich, ImmichError
 
 ORDERS_EVERY = 10                            # seconds between looks at Immich's tags
@@ -92,6 +92,7 @@ class Pipeline:
         os.makedirs(self.thumbs, exist_ok=True)
         self.immich_factory = immich_factory or (lambda s: Immich(s["immich_url"], s["immich_key"]))
         self.orders_at = 0.0
+        self.tidied = False
         self.pc_seen = 0.0                   # when Harrbor on the PC last asked for work
         self.pc_problem = ""
         self.stop_flag = threading.Event()
@@ -164,6 +165,12 @@ class Pipeline:
         self.orders_at = now
         taken = 0
         im = self.immich()
+        if not self.tidied:
+            try:
+                im.drop_tags(["%s/%s" % (s["tag_root"], t) for t in OLD_TAGS])
+                self.tidied = True
+            except ImmichError:
+                pass
         for label, mode in ORDERS.items():
             name = "%s/%s" % (s["tag_root"], label)
             try:

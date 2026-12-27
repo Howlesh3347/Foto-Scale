@@ -123,5 +123,12 @@ class Immich:
         return [{"id": a["id"], "name": a.get("originalFileName") or "", "taken": a.get("fileCreatedAt")}
                 for a in (found.get("assets") or {}).get("items") or [] if a.get("type", "IMAGE") == "IMAGE"]
 
+    def drop_tags(self, names):
+        """Removes these tags altogether. The pictures stay as they are."""
+        for t in self._req("GET", "/tags") or []:
+            if t.get("value") in names:
+                self._req("DELETE", "/tags/" + t["id"])
+                self._tags.pop(t["value"], None)
+
     def untag(self, name, ids):
         return self._req("DELETE", "/tags/%s/assets" % self.tag_id(name), {"ids": list(ids)})

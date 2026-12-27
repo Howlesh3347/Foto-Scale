@@ -40,6 +40,7 @@ DEFAULTS = {
 }
 
 TAGS = {"waiting": "Waiting", "finished": "Finished", "failed": "Failed"}
+OLD_TAGS = ["Downloaded", "Downscaled", "Upscaled"]            # from before 0.4.0; nothing uses them
 # Giving a picture one of these tags in Immich, on the web or in the phone app, starts the work.
 ORDERS = {"Upscale": "upscale", "Upscale and reduce size": "upscale_reduce", "Reduce size": "reduce"}
 
