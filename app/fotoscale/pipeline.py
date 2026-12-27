@@ -202,7 +202,7 @@ class Pipeline:
     def pc_job(self, job):
         s = self.settings.get()
         return {"id": job["id"], "filename": job["filename"], "fmt": job["fmt"], "factor": job["factor"],
-                "model": s["upscale_model"], "cloud": s["upscale_cloud"]}
+                "model": s["upscale_model"]}
 
     def pc_result(self, jid, path):
         """Gigapixel's finished picture is at `path`."""

@@ -2,6 +2,9 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.4.2 — 2026-12-27 — Always cloud render
+- The Cloud render switch is gone: Harrbor on the PC always uses it.
+
 ## 0.4.1 — 2026-12-27 — Old tags cleared away
 - Downloaded, Downscaled and Upscaled, which nothing uses any more, are removed from Immich. The pictures stay.
 

@@ -229,7 +229,6 @@ def test_add_needs_something(page):
 def test_settings_show_and_save(page):
     open_page(page, "#settings")
     assert page.get_by_test_id("model").input_value() == "Wonder 4" and page.get_by_test_id("factor").input_value() == "6"
-    assert page.get_by_test_id("cloud").is_checked()
     assert page.get_by_test_id("output-format").input_value() == "webp"
     assert page.get_by_test_id("webp-q").input_value() == "90"
     assert page.get_by_test_id("immich-key").input_value().startswith("•")
