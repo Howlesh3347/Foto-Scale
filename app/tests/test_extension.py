@@ -90,9 +90,9 @@ def test_menu_with_albums_from_the_preset_download(app_server):
     assert out["storage"]["address"] == app_server.url and out["storage"]["token"] == "set"
     m = out["menus"]
     tops = [x for x in m if "parentId" not in x]
-    assert [t["title"] for t in tops] == ["Download and Send to Harrbor", "Download and Process with Harrbor"]
+    assert [t["title"] for t in tops] == ["Save to Harrbor", "Upscale with Harrbor", "Upscale and reduce size with Harrbor"]
     assert all(x["contexts"] == ["image"] for x in m)
-    for mode in ("send", "process"):
+    for mode in ("save", "upscale", "upscale_reduce"):
         kids = [x for x in m if x.get("parentId") == mode]
         assert kids[0] == {"id": mode + "|", "parentId": mode, "title": "Library (no album)", "contexts": ["image"]}
         assert kids[1]["type"] == "separator"
@@ -110,8 +110,8 @@ def test_settings_saved_win_over_the_preset(app_server):
 
 @needs_node
 def test_not_set_up_yet(app_server, pics):
-    out = run(app_server, storage={}, preset={}, click=click("send", src=pics.url + "/art/pic.png"))
-    assert [x["title"] for x in out["menus"] if x.get("parentId") == "send"] == ["Library (no album)"]
+    out = run(app_server, storage={}, preset={}, click=click("save", src=pics.url + "/art/pic.png"))
+    assert [x["title"] for x in out["menus"] if x.get("parentId") == "save"] == ["Library (no album)"]
     assert out["notifications"][-1]["title"] == "Foto Scale: not sent"
     assert "settings" in out["notifications"][-1]["message"] and out["badges"][0] == "!"
     assert jobs(app_server.ctx) == []
@@ -121,13 +121,13 @@ def test_not_set_up_yet(app_server, pics):
 @needs_node
 def test_send_to_library_uploads_the_picture_itself(app_server, pics):
     src = pics.url + "/art/pic.png"
-    out = run(app_server, click=click("send", src=src))
+    out = run(app_server, click=click("save", src=src))
     assert out["last"]["how"] == "file" and out["badges"][0] == "✓"
     assert out["notifications"][-1] == {"title": "Sent to Immich", "message": "Foto Scale is putting it in your library.",
                                         "icon": "ext://icons/128.png"}
     (j,) = jobs(app_server.ctx)
     assert (j["mode"], j["album_id"], j["filename"], j["source_url"], j["page_url"]) == \
-        ("send", None, "pic.png", src, "https://example.com/post/1")
+        ("save", None, "pic.png", src, "https://example.com/post/1")
     assert original(app_server.ctx, j["id"]) == pics.data
     pic_fetch = [f for f in out["fetches"] if f["url"] == src][0]
     fs_fetch = [f for f in out["fetches"] if "/api/ext/capture" in f["url"]][0]
@@ -137,18 +137,18 @@ def test_send_to_library_uploads_the_picture_itself(app_server, pics):
 
 @needs_node
 def test_process_into_an_album(app_server, pics):
-    out = run(app_server, click=click("process", "alb-1", pics.url + "/art/pic.png"))
+    out = run(app_server, click=click("upscale_reduce", "alb-1", pics.url + "/art/pic.png"))
     (j,) = jobs(app_server.ctx)
-    assert (j["mode"], j["album_id"], j["album_name"]) == ("process", "alb-1", "Artwork")
-    assert out["notifications"][-1]["title"] == "Sent for processing"
-    assert out["notifications"][-1]["message"] == "Foto Scale will upscale it and put it in album Artwork."
+    assert (j["mode"], j["album_id"], j["album_name"]) == ("upscale_reduce", "alb-1", "Artwork")
+    assert out["notifications"][-1]["title"] == "Sent to be upscaled"
+    assert out["notifications"][-1]["message"] == "It will be upscaled and put in album Artwork."
 
 
 @needs_node
 def test_x_and_pixiv_send_the_link_for_the_original(app_server):
     for src in ("https://pbs.twimg.com/media/GxAbC?format=jpg&name=small",
                 "https://i.pximg.net/img-master/img/2026/06/25/18/34/18/12345_p0_master1200.jpg"):
-        out = run(app_server, click=click("process", "", src))
+        out = run(app_server, click=click("upscale_reduce", "", src))
         assert out["last"]["how"] == "link"
         assert not [f for f in out["fetches"] if "twimg" in f["url"] or "pximg" in f["url"]]   # never read in the browser
     got = sorted(j["source_url"] for j in jobs(app_server.ctx))
@@ -160,7 +160,7 @@ def test_x_and_pixiv_send_the_link_for_the_original(app_server):
 @needs_node
 @pytest.mark.parametrize("path", ["/missing.png", "/text.png"])
 def test_unreadable_picture_falls_back_to_the_link(app_server, pics, path):
-    out = run(app_server, click=click("send", src=pics.url + path))
+    out = run(app_server, click=click("save", src=pics.url + path))
     assert out["last"]["how"] == "link"
     (j,) = jobs(app_server.ctx)
     assert j["source_url"] == pics.url + path and original(app_server.ctx, j["id"]) is None
@@ -170,7 +170,7 @@ def test_unreadable_picture_falls_back_to_the_link(app_server, pics, path):
 def test_data_url_picture(app_server, tmp_path):
     raw = open(picture(tmp_path / "d.png", 120, 80), "rb").read()
     src = "data:image/png;base64," + base64.b64encode(raw).decode()
-    out = run(app_server, click=click("send", src=src))
+    out = run(app_server, click=click("save", src=src))
     (j,) = jobs(app_server.ctx)
     assert out["last"]["how"] == "file" and j["source_url"] is None and original(app_server.ctx, j["id"]) == raw
 
@@ -178,7 +178,7 @@ def test_data_url_picture(app_server, tmp_path):
 @needs_node
 def test_blob_picture_is_read_inside_its_page(app_server, tmp_path):
     raw = open(picture(tmp_path / "b.png", 100, 60), "rb").read()
-    out = run(app_server, click=click("send", src="blob:https://example.com/1234-abcd"), tab={"id": 42, "url": "https://example.com/"},
+    out = run(app_server, click=click("save", src="blob:https://example.com/1234-abcd"), tab={"id": 42, "url": "https://example.com/"},
               blob="data:image/png;base64," + base64.b64encode(raw).decode())
     assert out["scripting"] == [{"tabId": 42, "arg": "blob:https://example.com/1234-abcd"}]
     (j,) = jobs(app_server.ctx)
@@ -187,7 +187,7 @@ def test_blob_picture_is_read_inside_its_page(app_server, tmp_path):
 
 @needs_node
 def test_blob_picture_that_cannot_be_read(app_server):
-    out = run(app_server, click=click("send", src="blob:https://example.com/gone"), tab={"id": 1}, blob=None)
+    out = run(app_server, click=click("save", src="blob:https://example.com/gone"), tab={"id": 1}, blob=None)
     assert out["notifications"][-1]["title"] == "Foto Scale: not sent"
     assert "could not be read" in out["notifications"][-1]["message"]
     assert jobs(app_server.ctx) == []
@@ -196,7 +196,7 @@ def test_blob_picture_that_cannot_be_read(app_server):
 # -- when it goes wrong
 @needs_node
 def test_wrong_token(app_server, pics):
-    out = run(app_server, token="fs_wrongwrongwrongwrong", click=click("send", src=pics.url + "/art/pic.png"))
+    out = run(app_server, token="fs_wrongwrongwrongwrong", click=click("save", src=pics.url + "/art/pic.png"))
     assert "did not accept the token" in out["notifications"][-1]["message"] and out["badges"][-1] == "!"
     assert jobs(app_server.ctx) == []
 
@@ -205,13 +205,13 @@ def test_wrong_token(app_server, pics):
 def test_foto_scale_not_reachable(app_server, pics):
     from tests.conftest import free_port
     dead = "http://127.0.0.1:%d" % free_port()
-    out = run(app_server, address=dead, click=click("send", src=pics.url + "/art/pic.png"))
+    out = run(app_server, address=dead, click=click("save", src=pics.url + "/art/pic.png"))
     assert out["notifications"][-1]["message"] == "Foto Scale is not reachable at %s." % dead
 
 
 @needs_node
 def test_menu_entries_that_send_nothing(app_server, pics):
-    for mid in ("send", "process", "send-sep", "other|x"):
+    for mid in ("save", "upscale_reduce", "save-sep", "other|x"):
         out = run(app_server, click={"menuItemId": mid, "srcUrl": pics.url + "/art/pic.png", "pageUrl": ""})
         assert out["result"] is None and out["notifications"] == []
     assert jobs(app_server.ctx) == []
@@ -236,11 +236,11 @@ def test_icon_opens_settings_and_albums_refresh_every_30_minutes(app_server):
 @needs_node
 def test_firefox_api_namespace(app_server, pics):
     """Firefox gives the same functions as browser.*; nothing in the extension needs chrome.*"""
-    out = run(app_server, ns="browser", click=click("process", "alb-2", pics.url + "/art/pic.png"))
+    out = run(app_server, ns="browser", click=click("upscale_reduce", "alb-2", pics.url + "/art/pic.png"))
     (j,) = jobs(app_server.ctx)
     assert j["album_name"] == "Wallpapers" and original(app_server.ctx, j["id"]) == pics.data
     assert [t["title"] for t in out["menus"] if "parentId" not in t] == \
-        ["Download and Send to Harrbor", "Download and Process with Harrbor"]
+        ["Save to Harrbor", "Upscale with Harrbor", "Upscale and reduce size with Harrbor"]
 
 
 # -- the manifest: one extension for Chrome, Edge and Firefox

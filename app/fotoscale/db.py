@@ -6,16 +6,15 @@ import sqlite3
 import threading
 import time
 
-# the order a job moves through; "send" jobs go queued -> finished
-STATES = ["queued", "downloaded", "downscaled", "upscaling", "upscaled", "finished", "failed"]
-ACTIVE = ["queued", "downloaded", "downscaled", "upscaling", "upscaled"]
+# The order a job moves through. "waiting" is for the PC with Gigapixel; saving and reducing skip it.
+STATES = ["queued", "waiting", "upscaling", "upscaled", "finished", "failed"]
+ACTIVE = ["queued", "waiting", "upscaling", "upscaled"]
 
 COLUMNS = {
     "mode": "TEXT", "album_id": "TEXT", "album_name": "TEXT", "source_url": "TEXT", "page_url": "TEXT",
     "filename": "TEXT", "state": "TEXT", "note": "TEXT", "error": "TEXT", "attempts": "INTEGER DEFAULT 0",
     "next_try": "REAL DEFAULT 0", "orig_asset": "TEXT", "final_asset": "TEXT", "width": "INTEGER",
-    "height": "INTEGER", "factor": "INTEGER", "tw": "INTEGER", "th": "INTEGER", "skip_topaz": "INTEGER DEFAULT 0",
-    "topaz_run": "TEXT", "fmt": "TEXT", "alpha": "INTEGER DEFAULT 0", "taken": "TEXT", "created": "REAL",
+    "height": "INTEGER", "factor": "INTEGER", "in_immich": "INTEGER DEFAULT 0", "fmt": "TEXT", "alpha": "INTEGER DEFAULT 0", "taken": "TEXT", "created": "REAL",
     "updated": "REAL", "finished": "REAL", "model": "TEXT",
 }
 
@@ -34,6 +33,10 @@ class Jobs:
                     self.conn.execute("ALTER TABLE jobs ADD COLUMN %s %s" % (col, typ))
             self.conn.execute("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                               "job INTEGER, at REAL, text TEXT)")
+            # 0.4.0: Topaz's website is gone; what was on its way there goes to Gigapixel from the start.
+            self.conn.execute("UPDATE jobs SET mode='upscale_reduce' WHERE mode='process'")
+            self.conn.execute("UPDATE jobs SET mode='save' WHERE mode='send'")
+            self.conn.execute("UPDATE jobs SET state='waiting' WHERE state IN ('downloaded', 'downscaled')")
             self.conn.commit()
 
     def add(self, **f):
@@ -83,6 +86,12 @@ class Jobs:
         with self.lock:
             return [dict(r) for r in self.conn.execute(
                 "SELECT * FROM jobs WHERE state=? AND next_try<=? ORDER BY id", (state, now or time.time()))]
+
+    def busy_with(self, asset):
+        """Whether a job for this Immich picture is still on its way."""
+        with self.lock:
+            return self.conn.execute("SELECT COUNT(*) FROM jobs WHERE orig_asset=? AND state IN (%s)"
+                                     % ",".join("?" * len(ACTIVE)), [asset] + ACTIVE).fetchone()[0] > 0
 
     def count(self, state):
         with self.lock:

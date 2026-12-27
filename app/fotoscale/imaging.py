@@ -1,6 +1,5 @@
 """Measuring, shrinking and optimising pictures."""
 
-import math
 import re
 import os
 import shutil
@@ -11,13 +10,6 @@ from PIL import Image, ImageCms
 Image.MAX_IMAGE_PIXELS = None
 WEBP_MAX_SIDE = 16383                     # WebP can't store a side longer than this
 
-try:                                       # libvips gives Magic Kernel Sharp; Pillow covers the rest
-    import pyvips                          # noqa: F401
-    HAVE_VIPS = True
-except Exception:
-    HAVE_VIPS = False
-
-PIL_FILTERS = {"lanczos3": Image.LANCZOS, "catmull-rom": Image.BICUBIC, "area": Image.BOX}
 
 
 def probe(path):
@@ -81,25 +73,10 @@ def taken_date(path):
     return "%s-%s-%sT%s:%s:%s.000%s" % (m.group(1), m.group(2), m.group(3), m.group(4), m.group(5), m.group(6), tz)
 
 
-def plan(w, h, min_mp=30.0, target_mp=31.0, max_mp=32.0):
-    """How to size a picture for Topaz (2x, 4x or 6x only).
-    Pictures already at min_mp or more skip Topaz. Otherwise the smallest factor that reaches min_mp is used,
-    and the picture is shrunk only as much as needed to land on target_mp (never above max_mp)."""
-    mp = w * h / 1e6
-    if mp >= min_mp:
-        return {"skip": True, "factor": 1, "tw": w, "th": h, "result_mp": round(mp, 2)}
-    factor = next((f for f in (2, 4, 6) if mp * f * f >= min_mp), 6)
-    s = min(1.0, math.sqrt(target_mp / (factor * factor) / mp))
-    tw, th = max(1, round(w * s)), max(1, round(h * s))
-    while tw * th * factor * factor > max_mp * 1e6 and tw > 1 and th > 1:   # rounding pushed it over: trim
-        if tw >= th:
-            tw -= 1
-            th = max(1, round(tw * h / w))
-        else:
-            th -= 1
-            tw = max(1, round(th * w / h))
-    return {"skip": False, "factor": factor, "tw": tw, "th": th,
-            "result_mp": round(tw * th * factor * factor / 1e6, 2)}
+def factor_for(w, h, wanted, longest):
+    """The scale you chose, or the largest one below it that stays within Gigapixel's longest side. None if even 2x
+    does not fit."""
+    return next((f for f in (6, 4, 2) if f <= wanted and max(w, h) * f <= longest), None)
 
 
 def _rgb_or_rgba(im):
@@ -110,28 +87,6 @@ def _rgb_or_rgba(im):
     if im.mode in ("I;16", "I;16B", "I;16L", "I"):
         return im.point(lambda v: v / 256).convert("RGB")
     return im.convert("RGB")
-
-
-def downscale(src, dst, tw, th, method="lanczos3"):
-    """Shrink to tw x th and save a lossless PNG (for Topaz). Colour profile kept."""
-    if method == "magic-kernel-sharp" and HAVE_VIPS:
-        import pyvips
-        # libvips 8.16+ has the 2021 version; Ubuntu 24.04 ships 8.15, which has the 2013 one
-        for kernel in ("mks2021", "mks2013"):
-            try:
-                im = pyvips.Image.new_from_file(src, access="sequential")
-                im.resize(tw / im.width, vscale=th / im.height, kernel=kernel).pngsave(dst, compression=1)
-                return dst
-            except pyvips.Error:
-                continue
-        method = "lanczos3"                       # very old libvips: nearest match
-    with Image.open(src) as im:
-        icc = im.info.get("icc_profile")
-        im = _rgb_or_rgba(im)
-        if (tw, th) != im.size:
-            im = im.resize((tw, th), PIL_FILTERS.get(method, Image.LANCZOS), reducing_gap=None)
-        im.save(dst, "PNG", compress_level=1, icc_profile=icc) if icc else im.save(dst, "PNG", compress_level=1)
-    return dst
 
 
 def _cjpegli():
@@ -164,7 +119,8 @@ def optimize(src, dst_base, out_format="webp", orig_fmt="", quality=90, distance
             bg = Image.new("RGB", im.size, (255, 255, 255))
             bg.paste(im, mask=im.getchannel("A"))
             im = bg
-        tool = _cjpegli()
+        # jpegli works on the whole picture in memory at four times its size.
+        tool = _cjpegli() if im.width * im.height <= 120e6 else None
         if tool:
             tmp = dst_base + ".jpegli-in.png"
             im.save(tmp, "PNG", compress_level=1)

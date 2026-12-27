@@ -46,15 +46,15 @@ def open_page(page, hash_=""):
 def seed(ctx):
     j = ctx.jobs
     ids = {}
-    ids["queued"] = j.add(mode="process", filename="waiting.png")
-    ids["downscaled"] = j.add(mode="process", filename="shrunk.png", state="downscaled")
-    j.update(ids["downscaled"], orig_asset="a1", factor=4)
-    ids["upscaling"] = j.add(mode="process", filename="in-topaz.png", state="upscaling")
-    j.update(ids["upscaling"], orig_asset="a2", factor=4, note="Topaz 40%")
-    ids["finished"] = j.add(mode="process", filename="done.png", state="finished", album_name="Artwork")
-    ids["send"] = j.add(mode="send", filename="sent.jpg", state="finished")
-    ids["failed"] = j.add(mode="process", filename="broken.png", state="failed")
-    j.update(ids["failed"], error="Topaz says the run failed", orig_asset="a3", factor=4)
+    ids["queued"] = j.add(mode="upscale", filename="new.png")
+    ids["waiting"] = j.add(mode="upscale_reduce", filename="waiting.png", state="waiting")
+    j.update(ids["waiting"], orig_asset="a1", factor=6, width=10)
+    ids["upscaling"] = j.add(mode="upscale", filename="in-gigapixel.png", state="upscaling")
+    j.update(ids["upscaling"], orig_asset="a2", factor=6, note="Cloud render", width=10)
+    ids["finished"] = j.add(mode="reduce", filename="done.png", state="finished", album_name="Artwork")
+    ids["save"] = j.add(mode="save", filename="saved.jpg", state="finished")
+    ids["failed"] = j.add(mode="upscale_reduce", filename="broken.png", state="failed")
+    j.update(ids["failed"], error="Gigapixel did not take the picture", orig_asset="a3", factor=6, width=10)
     return ids
 
 
@@ -79,7 +79,7 @@ def test_loads_clean_with_version(page):
 
 def test_tabs_switch(page):
     open_page(page)
-    for tab in ("add", "topaz", "settings", "devices", "queue"):
+    for tab in ("add", "settings", "devices", "queue"):
         page.click('[data-tab="%s"]' % tab)
         assert page.locator('[data-pane="%s"]' % tab).is_visible()
         assert page.locator(".fs-pane.is-on").count() == 1
@@ -90,16 +90,26 @@ def test_tabs_switch(page):
 def test_queue_cards_show_each_step(page):
     ids = seed(page.ctx_app)
     open_page(page)
-    assert steps(page, ids["queued"]) == {"Downloaded": "now", "Downscaled": "-", "Upscaled": "-", "Finished": "-"}
-    assert steps(page, ids["downscaled"]) == {"Downloaded": "done", "Downscaled": "done", "Upscaled": "now", "Finished": "-"}
+    assert steps(page, ids["queued"]) == {"Saved": "now", "Upscaled": "-", "Finished": "-"}
+    assert steps(page, ids["waiting"]) == {"Saved": "done", "Upscaled": "now", "Finished": "-"}
     assert steps(page, ids["upscaling"])["Upscaled"] == "now"
-    assert "Topaz 40%" in card(page, ids["upscaling"]).inner_text()
-    assert set(steps(page, ids["finished"]).values()) == {"done"}
-    assert steps(page, ids["send"]) == {"Downloaded": "done", "Finished": "done"}       # Send skips the middle steps
-    assert steps(page, ids["failed"]) == {"Downloaded": "done", "Downscaled": "done", "Upscaled": "bad", "Finished": "-"}
-    assert "Topaz says the run failed" in card(page, ids["failed"]).inner_text()
+    assert "Cloud render" in card(page, ids["upscaling"]).inner_text()
+    assert steps(page, ids["finished"]) == {"Read": "done", "Finished": "done"}
+    assert steps(page, ids["save"]) == {"Saved": "done"}
+    assert steps(page, ids["failed"]) == {"Saved": "done", "Upscaled": "bad", "Finished": "-"}
+    assert "did not take" in card(page, ids["failed"]).inner_text()
     assert card(page, ids["finished"]).locator(".fs-pill", has_text="Artwork").count() == 1
-    assert card(page, ids["send"]).locator(".fs-pill", has_text="Library").count() == 1
+    assert card(page, ids["waiting"]).locator(".fs-pill", has_text="Upscale and reduce size").count() == 1
+
+
+def test_says_when_the_pc_is_needed(page):
+    seed(page.ctx_app)
+    open_page(page)
+    assert "1 picture waits for Gigapixel" in page.get_by_test_id("banner").inner_text()
+    page.ctx_app.pipeline.pc_seen = __import__("time").time()
+    page.evaluate("window.FotoScale.refresh()")
+    page.wait_for_function("() => document.querySelector('[data-testid=banner]').hidden")
+    assert "ready" in page.get_by_test_id("pc-status").text_content()
 
 
 def test_queue_cards_show_a_preview(page, tmp_path):
@@ -118,7 +128,7 @@ def test_queue_cards_show_a_preview(page, tmp_path):
     box = card.locator("[data-testid=job-thumb]").bounding_box()
     assert 50 <= box["width"] <= 70 and abs(box["width"] - box["height"]) < 1
     assert img.evaluate("e => e.naturalWidth") == 480
-    none = page.locator('[data-job="%d"] [data-testid=job-thumb]' % ids["send"])
+    none = page.locator('[data-job="%d"] [data-testid=job-thumb]' % ids["save"])
     assert none.locator("img").count() == 0 and none.is_visible()         # placeholder keeps the cards lined up
     # the queue is drawn again every few seconds: the same <img> is kept, so it does not load or flicker again
     page.evaluate("e => { e.dataset.mark = 'kept'; }", img.element_handle())
@@ -133,7 +143,7 @@ def test_queue_cards_show_a_preview(page, tmp_path):
 
 def test_preview_that_fails_to_load_leaves_the_placeholder(page):
     ctx = page.ctx_app
-    jid = ctx.jobs.add(mode="send", filename="ghost.png", state="finished", orig_asset="no-such-asset")
+    jid = ctx.jobs.add(mode="save", filename="ghost.png", state="finished", orig_asset="no-such-asset")
     open_page(page)
     thumb = page.locator('[data-job="%d"] [data-testid=job-thumb]' % jid)
     page.wait_for_function("t => !t.querySelector('img')", arg=thumb.element_handle(), timeout=5000)
@@ -146,7 +156,7 @@ def test_counts(page):
     seed(page.ctx_app)
     open_page(page)
     c = {e.get_attribute("data-count"): e.locator("b").inner_text() for e in page.locator(".fs-count").all()}
-    assert c == {"queued": "1", "working": "1", "upscaling": "1", "finished": "2", "failed": "1"}
+    assert c == {"waiting": "1", "working": "1", "upscaling": "1", "finished": "2", "failed": "1"}
 
 
 def test_buttons_on_cards(page):
@@ -155,12 +165,12 @@ def test_buttons_on_cards(page):
     open_page(page)
     assert card(page, ids["failed"]).locator('[data-action="retry"]').count() == 1
     assert card(page, ids["finished"]).locator('[data-action="retry"]').count() == 0
-    assert card(page, ids["upscaling"]).locator('[data-action="remove"]').count() == 0   # can't remove while in Topaz
+    assert card(page, ids["upscaling"]).locator('[data-action="remove"]').count() == 0   # can't remove while Gigapixel has it
     card(page, ids["failed"]).locator('[data-action="retry"]').click()
     page.wait_for_function("() => !document.querySelector('[data-job=\"%d\"].is-failed')" % ids["failed"])
     assert page.ctx_app.jobs.get(ids["failed"])["state"] != "failed"
-    card(page, ids["send"]).locator('[data-action="remove"]').click()
-    page.wait_for_function("() => !document.querySelector('[data-job=\"%d\"]')" % ids["send"])
+    card(page, ids["save"]).locator('[data-action="remove"]').click()
+    page.wait_for_function("() => !document.querySelector('[data-job=\"%d\"]')" % ids["save"])
 
 
 def test_job_details_dialog(page):
@@ -201,12 +211,12 @@ def test_add_picture_to_album(page, tmp_path):
     page.wait_for_function("() => document.querySelectorAll('[data-testid=album] option').length === 3")
     page.get_by_test_id("file").set_input_files(picture(tmp_path / "Mine.png", 200, 100))
     assert "1 picture chosen" in page.get_by_test_id("drop").inner_text()
-    page.get_by_test_id("mode").select_option("send")
+    page.get_by_test_id("mode").select_option("save")
     page.get_by_test_id("album").select_option(label="Wallpapers")
     page.get_by_test_id("add-go").click()
     page.wait_for_function("() => /Added 1/.test(document.querySelector('[data-testid=add-msg]').textContent)")
     job = page.ctx_app.jobs.list()[0]
-    assert (job["filename"], job["mode"], job["album_name"]) == ("Mine.png", "send", "Wallpapers")
+    assert (job["filename"], job["mode"], job["album_name"]) == ("Mine.png", "save", "Wallpapers")
 
 
 def test_add_needs_something(page):
@@ -218,24 +228,25 @@ def test_add_needs_something(page):
 # -- settings
 def test_settings_show_and_save(page):
     open_page(page, "#settings")
-    assert page.get_by_test_id("downscaler").input_value() == "lanczos3"
+    assert page.get_by_test_id("model").input_value() == "Wonder 4" and page.get_by_test_id("factor").input_value() == "6"
+    assert page.get_by_test_id("cloud").is_checked()
     assert page.get_by_test_id("output-format").input_value() == "webp"
     assert page.get_by_test_id("webp-q").input_value() == "90"
     assert page.get_by_test_id("immich-key").input_value().startswith("•")
-    page.get_by_test_id("downscaler").select_option("area")
+    page.get_by_test_id("factor").select_option("4")
     page.get_by_test_id("webp-q").fill("85")
     page.get_by_test_id("save").click()
     page.wait_for_function("() => document.querySelector('[data-testid=save-msg]').textContent === 'Saved.'")
     s = page.ctx_app.settings.get()
-    assert s["downscaler"] == "area" and s["webp_quality"] == 85 and s["immich_key"] == "test-immich-key"
+    assert s["upscale_factor"] == 4 and s["webp_quality"] == 85 and s["immich_key"] == "test-immich-key"
 
 
 def test_settings_error_is_shown(page):
     open_page(page, "#settings")
-    page.locator('[data-key="min_mp"]').fill("40")
+    page.get_by_test_id("tag-root").fill(" ")
     page.get_by_test_id("save").click()
     page.wait_for_function("() => document.querySelector('[data-testid=save-msg]').classList.contains('is-bad')")
-    assert page.ctx_app.settings.get("min_mp") == 30
+    assert page.ctx_app.settings.get("tag_root") == "Foto Scale"
 
 
 def test_immich_test_button(page):
@@ -243,27 +254,6 @@ def test_immich_test_button(page):
     page.get_by_test_id("immich-test").click()
     page.wait_for_function("() => /Connected/.test(document.querySelector('[data-testid=immich-msg]').textContent)")
     assert "2 albums" in page.get_by_test_id("immich-msg").inner_text()
-
-
-# -- Topaz
-def test_topaz_model_lists(page):
-    open_page(page, "#topaz")
-    fam, model = page.get_by_test_id("family"), page.get_by_test_id("model")
-    assert fam.input_value() == "Wonder" and model.input_value() == "Wonder 4"
-    assert [o.inner_text() for o in model.locator("option").all()] == ["Wonder 4", "Wonder 3.5", "Wonder 3"]
-    fam.select_option("Bloom 2")
-    page.wait_for_function("() => document.querySelector('[data-testid=model]').value === 'Bloom 2'")
-    page.wait_for_timeout(400)
-    assert page.ctx_app.settings.get("topaz_family") == "Bloom 2"
-    fam.select_option("Wonder")
-    model.select_option("Wonder 3.5")
-    page.wait_for_timeout(400)
-    assert page.ctx_app.settings.get("topaz_model") == "Wonder 3.5"
-
-
-def test_topaz_sign_in_link(page):
-    open_page(page, "#topaz")
-    assert page.get_by_test_id("topaz-view").get_attribute("href") == "/vnc/"
 
 
 # -- devices
@@ -336,7 +326,7 @@ def no_overflow(page):
 
 
 @pytest.mark.parametrize("w,h,name", [(1280, 900, "desktop"), (390, 844, "phone")])
-@pytest.mark.parametrize("tab", ["queue", "add", "topaz", "settings", "devices"])
+@pytest.mark.parametrize("tab", ["queue", "add", "settings", "devices"])
 def test_layout_fits(page, w, h, name, tab):
     seed(page.ctx_app)
     page.set_viewport_size({"width": w, "height": h})
@@ -385,16 +375,6 @@ def test_looks_unchanged(page, w, h, name):
     page.screenshot(path=shot, full_page=True, animations="disabled")
     d = compare(shot, "look-%s.png" % name)
     assert d is None or d < 1.5, "the %s queue looks different from the saved picture (%.2f%%)" % (name, d)
-
-
-def test_open_topaz_browser_asks_worker_and_opens_tab(page):
-    open_page(page, "#topaz")
-    with page.context.expect_page() as newtab:
-        page.get_by_test_id("topaz-view").click()
-    assert newtab.value.url.endswith("/vnc/")
-    page.wait_for_timeout(300)
-    assert "open_signin" in page.ctx_app.pipeline.commands
-
 
 
 @pytest.fixture

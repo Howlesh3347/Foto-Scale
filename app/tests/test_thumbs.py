@@ -18,7 +18,7 @@ def token(srv):
     return {"X-Foto-Scale-Token": srv.ctx.settings.get("capture_token")}
 
 
-def capture(srv, path, mode="send", album=""):
+def capture(srv, path, mode="save", album=""):
     with open(path, "rb") as f:
         r = requests.post(srv.url + "/api/ext/capture", headers=token(srv),
                           data={"mode": mode, "album": album, "filename": os.path.basename(path)},
@@ -73,7 +73,7 @@ def test_thumbnail_of_a_broken_file_fails_without_leftovers(tmp_path):
 
 def test_preview_ready_as_soon_as_a_picture_is_sent(app_server, tmp_path):
     app_server.ctx.settings.update({"paused": True})            # nothing processed: the preview comes with the upload
-    jid = capture(app_server, picture(tmp_path / "wave.png", 1600, 900), mode="process")
+    jid = capture(app_server, picture(tmp_path / "wave.png", 1600, 900), mode="upscale")
     r = requests.get(app_server.url + "/api/ext/jobs/%d/thumb" % jid, headers=token(app_server))
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
     assert jpeg_size(r.content) == (480, 270)
@@ -93,7 +93,7 @@ def test_previews_need_the_token(app_server, tmp_path):
 
 def test_link_picture_gets_its_preview_when_it_is_fetched(app_server, tmp_path):
     ctx = app_server.ctx
-    jid = ctx.jobs.add(mode="send", source_url="https://example.com/x.png")
+    jid = ctx.jobs.add(mode="save", source_url="https://example.com/x.png")
     assert requests.get(app_server.url + "/api/jobs/%d/thumb" % jid).status_code == 404     # nothing yet
     d = ctx.pipeline.dir_for({"id": jid})
     with open(picture(tmp_path / "x.png", 800, 800), "rb") as s, open(os.path.join(d, "original"), "wb") as o:
@@ -121,7 +121,7 @@ def test_older_pictures_get_a_preview_from_immich_once(app_server, immich, tmp_p
 
 
 def test_no_preview_anywhere_is_a_404(app_server):
-    jid = app_server.ctx.jobs.add(mode="send", source_url="https://example.com/x.png")
+    jid = app_server.ctx.jobs.add(mode="save", source_url="https://example.com/x.png")
     st = requests.get(app_server.url + "/api/status").json()
     assert [j["thumb"] for j in st["jobs"] if j["id"] == jid] == [False]
     assert requests.get(app_server.url + "/api/jobs/%d/thumb" % jid).status_code == 404
@@ -142,14 +142,14 @@ def test_removing_a_picture_removes_its_preview(app_server, tmp_path):
 def test_job_status_for_harrbor(app_server, tmp_path):
     ctx = app_server.ctx
     ctx.settings.update({"paused": True})
-    a = capture(app_server, picture(tmp_path / "a.png", 300, 200), mode="process")
-    b = ctx.jobs.add(mode="send", source_url="https://x.com/a/status/1")
-    ctx.jobs.update(a, state="upscaling", note="Topaz 40%")
+    a = capture(app_server, picture(tmp_path / "a.png", 300, 200), mode="upscale")
+    b = ctx.jobs.add(mode="save", source_url="https://x.com/a/status/1")
+    ctx.jobs.update(a, state="upscaling", note="Cloud 40%")
     r = requests.get(app_server.url + "/api/ext/jobs?ids=%d,%d,999,abc,,-3" % (a, b), headers=token(app_server))
     assert r.status_code == 200
     got = {j["id"]: j for j in r.json()["jobs"]}
     assert set(got) == {a, b, 999}
-    assert got[a]["state"] == "upscaling" and got[a]["note"] == "Topaz 40%" and got[a]["mode"] == "process"
+    assert got[a]["state"] == "upscaling" and got[a]["note"] == "Cloud 40%" and got[a]["mode"] == "upscale"
     assert got[a]["thumb"] is True and got[a]["filename"] == "a.png"
     assert got[b]["state"] == "queued" and got[b]["thumb"] is False
     assert got[999] == {"id": 999, "state": "gone"}

@@ -1,12 +1,12 @@
 # Foto Scale
 
-Runs on Harrbor's server: send artwork from your browser to Immich, and optionally upscale it with the Topaz web app
-and optimise it.
+Runs on Harrbor's server: send artwork from your browser or phone to Immich, upscale it with Topaz Gigapixel
+on your PC, and reduce its size.
 
 ## Install
 1. In Harrbor: App store > **Foto Scale** > Install. Immich must be installed.
 2. Open Foto Scale > **Settings**: paste an Immich API key (permissions below) > Test connection > Save.
-3. **Topaz** tab > *Open Topaz browser* > sign in to Topaz once > *Check sign-in*.
+3. On the PC: Topaz Gigapixel installed and signed in, and Harrbor open.
 
 The store entry is in the Harrbor repository, `server/app-store/apps/foto-scale`. The page is behind the Harrbor
 sign-in; only `/api/ext/*` skips it, and asks for the Foto Scale token instead. Immich is reached inside the server.
@@ -15,11 +15,13 @@ Immich API key permissions: `asset.read`, `asset.view`, `asset.download`, `asset
 `albumAsset.create`, `stack.create`, `tag.read`, `tag.create`, `tag.asset`.
 
 ## What it does
-- **Download and Send**: the picture goes into Immich (library or the album you pick), tagged *Foto Scale/Finished*.
-- **Download and Process**: the picture goes into Immich (tag *Downloaded*), is shrunk with Lanczos3 just enough for
-  Topaz to land at 30–32 MP with 2x, 4x or 6x (*Downscaled*), runs through Topaz one picture per run
-  (*Upscaled*), and is saved as WebP q90 next to the original with `-Upscaled` in the name, same date and albums,
-  stacked on top of the original (*Finished*). Pictures already at 30 MP or more skip Topaz.
+- **Save**: the picture goes into Immich as it is, into the library or the album you pick.
+- **Upscale**: Gigapixel on the PC makes it larger (Wonder 4, 6x, cloud render by default). The full file is saved.
+- **Upscale and reduce size**: the same, saved as WebP q90.
+- **Reduce size**: no upscaling.
+
+The result gets the same date and albums and is stacked on top of the original. In Immich, the tags *Foto Scale/Upscale*,
+*Upscale and reduce size* and *Reduce size* start the same work on pictures that are already there.
 
 ## Development
 - Code: `app/fotoscale`. Tests: `cd app && python3 -m pytest -q` (needs Chromium: set `FOTOSCALE_TEST_BROWSER`
@@ -32,8 +34,8 @@ Immich API key permissions: `asset.read`, `asset.view`, `asset.download`, `asset
 
 ## Browser extension (Chrome, Edge, Firefox)
 
-Right-click any picture: **Download and Send to Harrbor** (into Immich as it is) or **Download and Process with
-Harrbor** (Topaz, WebP, stacked with the original), each with your albums. Download it from Foto Scale > Devices: it
+Right-click any picture: **Save to Harrbor**, **Upscale with Harrbor** or **Upscale and reduce size with
+Harrbor**, each with your albums. Download it from Foto Scale > Devices: it
 comes set up with your address and token.
 
 - Chrome and Edge: unzip, open `chrome://extensions` (or `edge://extensions`), switch on Developer mode, Load unpacked,

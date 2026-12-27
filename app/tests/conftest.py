@@ -11,7 +11,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 from tests.fakes.fake_immich import KEY, FakeImmich  # noqa: E402
-from tests.fakes.fake_topaz import FakeTopaz  # noqa: E402
 
 BROWSER = os.environ.get("FOTOSCALE_TEST_BROWSER") or ("/usr/bin/google-chrome" if os.path.exists("/usr/bin/google-chrome") else None)
 
@@ -57,28 +56,17 @@ def immich():
 
 
 @pytest.fixture
-def topaz_site():
-    fake = FakeTopaz(process_seconds=1.5)
-    with Server(fake.app()) as srv:
-        fake.url = srv.url + "/"
-        yield fake
-
-
-@pytest.fixture
 def data_dir(tmp_path):
     d = tmp_path / "data"
     d.mkdir()
     return str(d)
 
 
-def make_ctx(data_dir, immich_url=None, topaz_factory=None):
+def make_ctx(data_dir, immich_url=None):
     from fotoscale.__main__ import Context
-    ctx = Context(data_dir, topaz_factory=topaz_factory)
-    upd = {"human_delay": [0.1, 0.15]}
+    ctx = Context(data_dir)
     if immich_url:
-        upd.update(immich_url=immich_url, immich_key=KEY)
-    ctx.settings.update(upd)
-    ctx.pipeline.gap = (0.0, 0.0)
+        ctx.settings.update({"immich_url": immich_url, "immich_key": KEY})
     return ctx
 
 

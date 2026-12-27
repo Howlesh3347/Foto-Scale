@@ -1,4 +1,4 @@
-"""Sizing for Topaz, downscaling and the finished file."""
+"""Scales and the finished file."""
 
 import io
 import os
@@ -10,45 +10,6 @@ from fotoscale import imaging
 from tests.conftest import photo, picture
 
 
-# -- the size plan (2x, 4x, 6x, landing in 30-32 MP)
-@pytest.mark.parametrize("w,h", [(2048, 1123), (2048, 1416), (1200, 800), (3000, 2000), (4000, 3000), (800, 600),
-                                 (1500, 4000), (5000, 5000), (2500, 1406), (640, 480), (3840, 2160), (1080, 1920)])
-def test_plan_lands_in_range(w, h):
-    p = imaging.plan(w, h)
-    mp = w * h / 1e6
-    if mp >= 30:
-        assert p["skip"] and p["factor"] == 1
-        return
-    assert p["factor"] in (2, 4, 6)
-    out = p["tw"] * p["th"] * p["factor"] ** 2 / 1e6
-    assert out <= 32.0
-    if mp * 36 >= 30:                              # reachable: must land between 30 and 32
-        assert 30.0 <= out <= 32.0, (w, h, p)
-    assert p["tw"] <= w and p["th"] <= h           # never enlarged before Topaz
-    assert abs(p["tw"] / p["th"] - w / h) < 0.01   # shape kept
-
-
-def test_plan_picks_smallest_factor():
-    assert imaging.plan(3000, 2000)["factor"] == 4     # 6 MP: 2x gives 24 MP (too small), 4x is enough
-    assert imaging.plan(4000, 3000)["factor"] == 2     # 12 MP: 2x gives 48 MP, shrink a little
-    assert imaging.plan(1000, 800)["factor"] == 6      # 0.8 MP: only 6x reaches 30 MP
-
-
-def test_plan_skips_large_pictures():
-    p = imaging.plan(7000, 4500)
-    assert p["skip"] and (p["tw"], p["th"]) == (7000, 4500)
-
-
-def test_plan_tiny_picture_uses_6x_without_shrinking():
-    p = imaging.plan(500, 400)
-    assert p["factor"] == 6 and (p["tw"], p["th"]) == (500, 400)
-
-
-def test_plan_follows_custom_sizes():
-    p = imaging.plan(3000, 2000, min_mp=20, target_mp=24, max_mp=25)
-    assert p["factor"] == 2 and 20 <= p["result_mp"] <= 25
-
-
 # -- probing
 def test_probe_formats_and_alpha(tmp_path):
     assert imaging.probe(picture(tmp_path / "a.jpg", 300, 200))["fmt"] == "jpg"
@@ -57,43 +18,6 @@ def test_probe_formats_and_alpha(tmp_path):
     # an alpha channel that is fully opaque is not "see-through"
     assert imaging.probe(picture(tmp_path / "c.png", 300, 200, "RGBA"))["alpha"] is False
     assert imaging.probe(picture(tmp_path / "d.webp", 300, 200))["fmt"] == "webp"
-
-
-# -- downscaling
-@pytest.mark.parametrize("method", ["lanczos3", "catmull-rom", "area", "magic-kernel-sharp"])
-def test_downscale_size_and_lossless_png(tmp_path, method):
-    src = picture(tmp_path / "s.jpg", 1000, 700)
-    dst = str(tmp_path / ("d-%s.png" % method))
-    imaging.downscale(src, dst, 900, 630, method)
-    with Image.open(dst) as im:
-        assert im.format == "PNG" and im.size == (900, 630) and im.mode == "RGB"
-
-
-def test_downscale_keeps_transparency(tmp_path):
-    src = picture(tmp_path / "s.png", 800, 600, "RGBA", alpha_hole=True)
-    dst = str(tmp_path / "d.png")
-    imaging.downscale(src, dst, 700, 525)
-    with Image.open(dst) as im:
-        assert im.mode == "RGBA" and im.getchannel("A").getextrema()[0] == 0
-
-
-def test_downscale_keeps_colour_profile(tmp_path):
-    icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
-    src = picture(tmp_path / "s.png", 400, 300, icc=icc)
-    dst = str(tmp_path / "d.png")
-    imaging.downscale(src, dst, 300, 225)
-    with Image.open(dst) as im:
-        assert im.info.get("icc_profile") == icc
-
-
-def test_lanczos_differs_from_area(tmp_path):
-    """The methods really are different (a setting that silently does nothing would pass the other tests)."""
-    src = picture(tmp_path / "s.png", 1000, 700)
-    a, b = str(tmp_path / "a.png"), str(tmp_path / "b.png")
-    imaging.downscale(src, a, 870, 609, "lanczos3")
-    imaging.downscale(src, b, 870, 609, "area")
-    with Image.open(a) as x, Image.open(b) as y:
-        assert x.tobytes() != y.tobytes()
 
 
 # -- finished file
@@ -148,36 +72,6 @@ def test_optimize_keeps_exif_and_profile(tmp_path):
         assert im.getexif().get(0x010E) == "from Foto Scale test"
 
 
-def test_magic_kernel_falls_back_on_older_libvips(tmp_path, monkeypatch):
-    """Ubuntu 24.04's libvips has no mks2021: the 2013 kernel is used instead, then Lanczos3."""
-    if not imaging.HAVE_VIPS:
-        pytest.skip("no libvips here")
-    import pyvips
-    real = pyvips.Image.resize
-    tried = []
-
-    def resize(self, scale, **kw):
-        tried.append(kw.get("kernel"))
-        if kw.get("kernel") == "mks2021":
-            raise pyvips.Error("no value mks2021 in gtype VipsKernel")
-        return real(self, scale, **kw)
-    monkeypatch.setattr(pyvips.Image, "resize", resize)
-    src = picture(tmp_path / "s.png", 500, 300)
-    dst = imaging.downscale(src, str(tmp_path / "d.png"), 400, 240, "magic-kernel-sharp")
-    assert tried[:2] == ["mks2021", "mks2013"]
-    with Image.open(dst) as im:
-        assert im.size == (400, 240)
-
-
-def test_magic_kernel_without_libvips_uses_lanczos(tmp_path, monkeypatch):
-    monkeypatch.setattr(imaging, "HAVE_VIPS", False)
-    src = picture(tmp_path / "s.png", 500, 300)
-    a = imaging.downscale(src, str(tmp_path / "a.png"), 400, 240, "magic-kernel-sharp")
-    b = imaging.downscale(src, str(tmp_path / "b.png"), 400, 240, "lanczos3")
-    with Image.open(a) as x, Image.open(b) as y:
-        assert x.tobytes() == y.tobytes()
-
-
 # -- 0.1.6: the date the picture was taken (both Immich copies get it)
 def _with_exif(path, tags, sub=None):
     from PIL import Image
@@ -209,3 +103,9 @@ def test_taken_date_missing_or_nonsense(tmp_path):
     assert taken_date(_with_exif(tmp_path / "junk.jpg", {}, {36867: "yesterday"})) is None
     (tmp_path / "broken.jpg").write_bytes(b"not a picture")
     assert taken_date(str(tmp_path / "broken.jpg")) is None
+
+
+@pytest.mark.parametrize("w,h,wanted,got", [
+    (1000, 800, 6, 6), (5333, 3000, 6, 6), (5400, 3000, 6, 4), (3000, 9000, 6, 2), (17000, 10, 6, None), (1000, 800, 2, 2)])
+def test_the_largest_scale_that_fits(w, h, wanted, got):
+    assert imaging.factor_for(w, h, wanted, 32000) == got

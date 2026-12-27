@@ -146,7 +146,15 @@ class FakeImmich:
                 self.tagged[tid].difference_update(ids)
             return JSONResponse([{"id": i, "success": True} for i in ids])
 
+        async def search(request):
+            b = await request.json()
+            ids = set.intersection(*[self.tagged.get(t, set()) for t in b["tagIds"]])
+            return JSONResponse({"assets": {"items": [
+                {"id": i, "originalFileName": self.assets[i]["name"], "type": self.assets[i].get("type", "IMAGE"),
+                 "fileCreatedAt": self.assets[i]["created"]} for i in sorted(ids)][:b["size"]], "nextPage": None}})
+
         routes = [
+            Route("/api/search/metadata", guard(search), methods=["POST"]),
             Route("/api/server/ping", guard(ping)),
             Route("/api/albums", guard(albums)),
             Route("/api/assets", guard(upload), methods=["POST"]),
