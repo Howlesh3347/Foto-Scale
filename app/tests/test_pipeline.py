@@ -127,6 +127,20 @@ def test_tags_are_looked_at_calmly_and_only_when_wanted(ctx, immich, tmp_path):
     assert ctx.pipeline.take_orders(now=1e10 + 11) == 1
 
 
+def test_tags_from_before_are_cleared_away_once(ctx, immich, tmp_path):
+    im = ctx.pipeline.immich()
+    aid = order(ctx, immich, "old.png", "Downscaled", tmp_path)
+    for t in ("Foto Scale/Finished", "Mine/Downscaled"):
+        im.tag(t, [aid])
+    ctx.pipeline.tick()
+    assert immich.tag_names(aid) == ["Foto Scale/Finished", "Mine/Downscaled"] and aid in immich.assets
+    assert {"Foto Scale/Upscale", "Foto Scale/Reduce size"} <= set(immich.tags.values())
+    listed = immich.calls.count(("GET", "/api/tags"))
+    ctx.pipeline.orders_at = 0
+    ctx.pipeline.tick()
+    assert immich.calls.count(("GET", "/api/tags")) == listed == 1
+
+
 def test_a_picture_too_large_for_six_gets_what_fits(ctx, tmp_path):
     a = add_file(ctx, picture(tmp_path / "wide.png", 6000, 40))
     b = add_file(ctx, picture(tmp_path / "huge.png", 16100, 40))

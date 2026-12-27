@@ -135,6 +135,14 @@ class FakeImmich:
                         out.append({"id": tid, "name": parts[-1], "value": v})
             return JSONResponse(out)
 
+        async def tags_list(request):
+            return JSONResponse([{"id": k, "name": v.split("/")[-1], "value": v} for k, v in self.tags.items()])
+
+        async def tag_delete(request):
+            self.tags.pop(request.path_params["tid"])
+            self.tagged.pop(request.path_params["tid"])
+            return Response(status_code=204)
+
         async def tag_assets(request):
             tid = request.path_params["tid"]
             if tid not in self.tags:
@@ -165,6 +173,8 @@ class FakeImmich:
             Route("/api/albums/{aid}/assets", guard(album_add), methods=["PUT"]),
             Route("/api/stacks", guard(stacks), methods=["POST"]),
             Route("/api/tags", guard(tags_upsert), methods=["PUT"]),
+            Route("/api/tags", guard(tags_list)),
+            Route("/api/tags/{tid}", guard(tag_delete), methods=["DELETE"]),
             Route("/api/tags/{tid}/assets", guard(tag_assets), methods=["PUT", "DELETE"]),
         ]
         return Starlette(routes=routes)

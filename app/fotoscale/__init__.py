@@ -1,3 +1,3 @@
 """Foto Scale: send artwork to Immich, upscale it with Gigapixel on the PC, reduce its size."""
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
