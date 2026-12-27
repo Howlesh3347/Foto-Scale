@@ -60,8 +60,8 @@ def test_upscaling_on_the_pc(ctx, immich, tmp_path, mode):
     j = ctx.jobs.get(jid)
     assert j["state"] == "waiting" and immich.tag_names(j["orig_asset"]) == [ROOT + "Waiting"]
     asked = gigapixel(ctx, tmp_path)
-    # Wonder 4, 6x and in the cloud unless you change it; the picture is never made smaller first
-    assert (asked["model"], asked["factor"], asked["cloud"], asked["filename"]) == ("Wonder 4", 6, True, "Amagi(CV).png")
+    # Wonder 4 and 6x unless you change it; the picture is never made smaller first
+    assert (asked["model"], asked["factor"], asked["filename"]) == ("Wonder 4", 6, "Amagi(CV).png")
     big = os.path.getsize(os.path.join(ctx.pipeline.work, str(jid), "upscaled"))
     ctx.pipeline.tick()
     j = ctx.jobs.get(jid)

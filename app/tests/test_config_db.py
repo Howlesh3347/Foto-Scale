@@ -14,7 +14,7 @@ from fotoscale.db import COLUMNS, STATES, Jobs
 def test_defaults_match_decisions(data_dir):
     s = Settings(data_dir).get()
     assert s["output_format"] == "webp" and s["webp_quality"] == 90
-    assert (s["upscale_model"], s["upscale_factor"], s["upscale_cloud"]) == ("Wonder 4", 6, True)
+    assert (s["upscale_model"], s["upscale_factor"]) == ("Wonder 4", 6)
     assert s["stack_original"] is True and s["from_immich"] is True
     assert not [k for k in s if "mp" in k.split("_") or "topaz" in k]          # no 32 MP limit any more
 

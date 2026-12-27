@@ -28,7 +28,7 @@ def test_capture_to_finished(app_server, immich, tmp_path):
     assert requests.get(url + "/api/pc").json() == {"waiting": 1, "paused": False, "taken": []}
     assert requests.get(url + "/api/pc/jobs/%d/picture" % jid).status_code == 404            # not taken yet
     job = requests.post(url + "/api/pc/next").json()["job"]
-    assert (job["id"], job["factor"], job["model"], job["cloud"]) == (jid, 6, "Wonder 4", True)
+    assert (job["id"], job["factor"], job["model"]) == (jid, 6, "Wonder 4")
     assert requests.get(url + "/api/pc").json()["taken"] == [job]                            # after a restart of the PC
     src = requests.get(url + "/api/pc/jobs/%d/picture" % jid).content
     assert src == open(tmp_path / "Ninja.png", "rb").read()

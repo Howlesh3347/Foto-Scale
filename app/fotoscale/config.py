@@ -29,7 +29,6 @@ DEFAULTS = {
     "capture_token": "",                    # filled in on first start
     "upscale_model": "Wonder 4",
     "upscale_factor": 6,
-    "upscale_cloud": True,                  # Topaz's computers instead of your own graphics card
     "output_format": "webp",
     "webp_quality": 90,
     "jpegli_distance": 1.2,
@@ -88,7 +87,7 @@ def validate(new, current):
             v = _num(v, 50, 100, "WebP quality", int)
         elif k == "jpegli_distance":
             v = _num(v, 0.5, 3.0, "jpegli strength")
-        elif k in ("stack_original", "paused", "upscale_cloud", "from_immich"):
+        elif k in ("stack_original", "paused", "from_immich"):
             v = bool(v)
         elif k == "tag_root":
             v = str(v).strip()
