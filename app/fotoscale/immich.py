@@ -82,8 +82,9 @@ class Immich:
         return self._req("POST", "/assets", raw=b"".join(parts), ctype="multipart/form-data; boundary=" + b)
 
     def download(self, aid, dst):
+        data = self._req("GET", "/assets/%s/original" % aid, accept="application/octet-stream")
         with open(dst, "wb") as f:
-            f.write(self._req("GET", "/assets/%s/original" % aid, accept="application/octet-stream"))
+            f.write(data)
         return dst
 
     def thumbnail(self, aid):
@@ -115,6 +116,12 @@ class Immich:
 
     def tag(self, name, ids):
         return self._req("PUT", "/tags/%s/assets" % self.tag_id(name), {"ids": list(ids)})
+
+    def tagged(self, name, most=50):
+        """Pictures with this tag: [{id, name, taken}]."""
+        found = self._req("POST", "/search/metadata", {"tagIds": [self.tag_id(name)], "size": most}) or {}
+        return [{"id": a["id"], "name": a.get("originalFileName") or "", "taken": a.get("fileCreatedAt")}
+                for a in (found.get("assets") or {}).get("items") or [] if a.get("type", "IMAGE") == "IMAGE"]
 
     def untag(self, name, ids):
         return self._req("DELETE", "/tags/%s/assets" % self.tag_id(name), {"ids": list(ids)})

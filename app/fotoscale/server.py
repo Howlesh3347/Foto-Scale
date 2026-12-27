@@ -1,11 +1,11 @@
 """The web page and API.
 
 Behind the Harrbor sign-in:  /  /api/*
+For Harrbor on the PC, through Harrbor's own server: /api/pc*
 With a Foto Scale token instead (browser extension, phone share sheet; let through by harrbor-routes.yml in the Harrbor repo):
   /api/ext/ping  /api/ext/albums  /api/ext/capture  /api/ext/jobs  /api/ext/jobs/<id>/thumb
 """
 
-import asyncio
 import hmac
 import os
 import time
@@ -13,12 +13,12 @@ import time
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
-from starlette.responses import FileResponse, Response, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
-from starlette.routing import Mount, Route, WebSocketRoute
+from starlette.responses import FileResponse, Response, JSONResponse, PlainTextResponse
+from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import VERSION
-from .config import DOWNSCALERS, OUTPUT_FORMATS, SettingsError
+from .config import CHOICES, FACTORS, MODELS, MODES, OLD_MODES, OUTPUT_FORMATS, SHARE, SettingsError
 from .db import ACTIVE, STATES, to_json
 from .immich import ImmichError
 from .pipeline import safe_name
@@ -79,8 +79,9 @@ def create_app(ctx):
         return bool(tok) and hmac.compare_digest(tok, ctx.settings.get("capture_token"))
 
     async def new_job(request, mode, album_id, filename, url, page_url, data=None):
-        if mode not in ("send", "process"):
-            return err("mode must be send or process")
+        mode = OLD_MODES.get(mode, mode)
+        if mode not in MODES:
+            return err("mode must be one of " + ", ".join(MODES))
         if not data and not url:
             return err("send a picture or a link to one")
         if url and not str(url).startswith(("http://", "https://")):
@@ -213,7 +214,7 @@ def create_app(ctx):
         return JSONResponse({
             "version": VERSION, "counts": ctx.jobs.counts(), "states": STATES, "active": ACTIVE,
             "jobs": [dict(to_json(j), thumb=has_thumb(j)) for j in ctx.jobs.list(int(request.query_params.get("limit", 60)))],
-            "topaz": ctx.pipeline.topaz_state, "paused": s["paused"],
+            "pc": {"seen": ctx.pipeline.pc_seen, "problem": ctx.pipeline.pc_problem}, "paused": s["paused"],
             "immich_ready": bool(ctx.settings.get("immich_key")),
         })
 
@@ -233,20 +234,15 @@ def create_app(ctx):
         if j["state"] != "failed":
             return err("only failed jobs can be retried")
         # carry on from the last step that finished
+        d = os.path.join(ctx.pipeline.work, str(jid))
         back = "queued"
         if j.get("orig_asset"):
-            back = "downloaded"
-            d = os.path.join(ctx.pipeline.work, str(jid))
             if os.path.exists(os.path.join(d, "upscaled")):
                 back = "upscaled"
-            elif os.path.exists(os.path.join(d, "downscaled.png")):
-                back = "downscaled"
-            if not os.path.exists(os.path.join(d, "original")):
-                os.makedirs(d, exist_ok=True)
-                try:
-                    ctx.pipeline.immich().download(j["orig_asset"], os.path.join(d, "original"))
-                except ImmichError as e:
-                    return err(str(e), 502)
+            elif j.get("factor") and os.path.exists(os.path.join(d, "original")):
+                back = "waiting"
+            else:                            # read it back from Immich
+                ctx.jobs.update(jid, in_immich=1)
         ctx.jobs.update(jid, state=back, attempts=0, error="", next_try=0)
         ctx.jobs.event(jid, "Retry from: " + back)
         ctx.pipeline.wake.set()
@@ -258,7 +254,7 @@ def create_app(ctx):
         if not j:
             return err("no such job", 404)
         if j["state"] == "upscaling":
-            return err("this picture is in Topaz right now; wait for it to finish")
+            return err("Gigapixel has this picture right now; wait for it to finish")
         ctx.pipeline.cleanup(j)
         ctx.pipeline.drop_thumb(jid)
         ctx.jobs.delete(jid)
@@ -271,7 +267,7 @@ def create_app(ctx):
         return await new_job(request, *args)
 
     async def settings_get(request):
-        return JSONResponse({"settings": ctx.settings.public(), "downscalers": DOWNSCALERS,
+        return JSONResponse({"settings": ctx.settings.public(), "models": MODELS, "factors": FACTORS,
                              "output_formats": OUTPUT_FORMATS})
 
     async def settings_put(request):
@@ -300,11 +296,62 @@ def create_app(ctx):
             return JSONResponse({"ok": False, "error": str(e)})
         return JSONResponse({"ok": True, "albums": n})
 
-    async def topaz_cmd(request):
-        name = request.path_params["cmd"]
-        if name not in ("signin_check", "refresh_models", "open_signin"):
-            return err("unknown command", 404)
-        ctx.pipeline.command(name)
+    async def choices(request):
+        return JSONResponse({"choices": CHOICES, "share": [c for c in CHOICES if c["id"] in SHARE]})
+
+    # -- Harrbor on the PC, which works Gigapixel
+    async def pc_state(request):
+        """What waits, and what this PC already took (after a restart it goes on with those)."""
+        ctx.pipeline.pc_seen = time.time()
+        return JSONResponse({"waiting": ctx.jobs.count("waiting"), "paused": ctx.settings.get("paused"),
+                             "taken": [ctx.pipeline.pc_job(j) for j in ctx.jobs.list(200, ["upscaling"])]})
+
+    async def pc_next(request):
+        return JSONResponse({"job": ctx.pipeline.pc_next()})
+
+    def taken(request):
+        j = ctx.jobs.get(int(request.path_params["jid"]))
+        return j if j and j["state"] == "upscaling" else None
+
+    async def pc_picture(request):
+        j = taken(request)
+        path = j and os.path.join(ctx.pipeline.work, str(j["id"]), "original")
+        if not path or not os.path.exists(path):
+            return err("not one of yours", 404)
+        return FileResponse(path, media_type="application/octet-stream")
+
+    async def pc_note(request):
+        """{"note": "..."} while it works, {"failed": "..."} when it did not, {"back": true} to give it back."""
+        b = await request.json()
+        ctx.pipeline.pc_seen = time.time()
+        if "problem" in b:                       # about Gigapixel itself, not one picture
+            ctx.pipeline.pc_problem = str(b["problem"])[:200]
+            return JSONResponse({"ok": True})
+        j = taken(request)
+        if not j:
+            return err("not one of yours", 404)
+        if b.get("back"):
+            ctx.jobs.update(j["id"], state="waiting", note="")
+        elif b.get("failed"):
+            await run_in_threadpool(ctx.pipeline.pc_failed, j["id"], str(b["failed"])[:300])
+        else:
+            ctx.jobs.update(j["id"], note=str(b.get("note") or "")[:100])
+        return JSONResponse({"ok": True})
+
+    async def pc_result(request):
+        j = taken(request)
+        if not j:
+            return err("not one of yours", 404)
+        part = os.path.join(ctx.pipeline.dir_for(j), "result.part")
+        with open(part, "wb") as f:
+            async for piece in request.stream():
+                f.write(piece)
+        try:
+            await run_in_threadpool(ctx.pipeline.pc_result, j["id"], part)
+        except Exception as e:                   # not a picture, or not the one expected
+            if os.path.exists(part):
+                os.remove(part)
+            return err("this is not the finished picture: %s" % e)
         return JSONResponse({"ok": True})
 
     async def extension_download(request):
@@ -337,74 +384,8 @@ def create_app(ctx):
     async def capture_token(request):
         return JSONResponse({"token": ctx.settings.get("capture_token")})
 
-    novnc = os.environ.get("FOTOSCALE_NOVNC", "/usr/share/novnc")
-    have_vnc = os.path.exists(os.path.join(novnc, "vnc.html"))
-
-    async def vnc_index(request):
-        if not have_vnc:
-            return HTMLResponse("<p style='font-family:system-ui'>The Topaz browser view is only available inside the "
-                                "Foto Scale app on your server.</p>", status_code=404)
-        ctx.pipeline.command("open_signin")      # 0.1.4: opening the view opens the browser (see vnc_ws)
-        return RedirectResponse("/vnc/vnc.html?path=vnc/websockify&autoconnect=1&resize=scale&reconnect=1"
-                                "&show_dot=1&quality=6&compression=6", status_code=302)
-
-    async def vnc_html(request):
-        """0.1.5: noVNC's page opened without its settings (a reload, a bookmark, going back) showed a Connect button
-        that tried the wrong address. Send it through /vnc/, which adds them and opens the Topaz browser."""
-        if "path" not in request.query_params:
-            return RedirectResponse("/vnc/", status_code=302)
-        return FileResponse(os.path.join(novnc, "vnc.html"), media_type="text/html")
-
-    async def vnc_ws(ws):
-        """noVNC's connection, passed to the VNC server inside the container (never reachable from outside)."""
-        try:
-            import websockets
-        except ImportError:
-            await ws.close(code=1011)
-            return
-        sub = "binary" if "binary" in (ws.scope.get("subprotocols") or []) else None
-        await ws.accept(subprotocol=sub)
-        # 0.1.4: the view connecting is what opens the browser. The button's own request used to do it, but Harrbor
-        # (and other app windows) open the view in the same tab, which cut that request off: a black screen.
-        ctx.pipeline.command("open_signin")
-        ctx.pipeline.viewers += 1                # 0.1.6: the browser stays open while someone is looking at it
-        try:
-            async with websockets.connect("ws://127.0.0.1:%s" % os.environ.get("FOTOSCALE_VNC_WS", "6080"),
-                                          subprotocols=["binary"], max_size=None, open_timeout=10) as up:
-                async def to_vnc():
-                    while True:
-                        m = await ws.receive()
-                        if m["type"] == "websocket.disconnect":
-                            return
-                        if m.get("bytes") is not None:
-                            await up.send(m["bytes"])
-                        elif m.get("text") is not None:
-                            await up.send(m["text"])
-
-                async def to_page():
-                    async for m in up:
-                        if isinstance(m, bytes):
-                            await ws.send_bytes(m)
-                        else:
-                            await ws.send_text(m)
-                tasks = [asyncio.create_task(to_vnc()), asyncio.create_task(to_page())]
-                await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-                for t in tasks:
-                    t.cancel()
-        except Exception:
-            pass
-        try:
-            await ws.close()
-        except Exception:
-            pass
-        finally:
-            ctx.pipeline.viewers = max(0, ctx.pipeline.viewers - 1)
-            ctx.pipeline.topaz_used = time.time()     # five more minutes after the view closes
-
     routes = [
         Route("/", index),
-        Route("/vnc/", vnc_index),
-        WebSocketRoute("/vnc/websockify", vnc_ws),
         Route("/api/health", health),
         Route("/api/status", status),
         Route("/api/jobs/{jid:int}", job_detail),
@@ -418,7 +399,13 @@ def create_app(ctx):
         Route("/api/settings/token", capture_token),
         Route("/api/albums", albums),
         Route("/api/immich/test", immich_test, methods=["POST"]),
-        Route("/api/topaz/{cmd}", topaz_cmd, methods=["POST"]),
+        Route("/api/choices", choices),
+        Route("/api/pc", pc_state),
+        Route("/api/pc", pc_note, methods=["POST"]),
+        Route("/api/pc/next", pc_next, methods=["POST"]),
+        Route("/api/pc/jobs/{jid:int}/picture", pc_picture),
+        Route("/api/pc/jobs/{jid:int}", pc_note, methods=["POST"]),
+        Route("/api/pc/jobs/{jid:int}/result", pc_result, methods=["PUT"]),
         Route("/api/extension", extension_info),
         Route("/api/extension/{kind}", extension_download),
         Route("/api/ext/ping", ext_ping),
@@ -428,9 +415,6 @@ def create_app(ctx):
         Route("/api/ext/jobs/{jid:int}/thumb", ext_thumb),
         Mount("/static", StaticFiles(directory=STATIC), name="static"),
     ]
-    if have_vnc:
-        routes.append(Route("/vnc/vnc.html", vnc_html))
-        routes.append(Mount("/vnc", StaticFiles(directory=novnc), name="vnc"))
     app = Starlette(routes=routes, middleware=[Middleware(NoStore)])
     app.state.ctx = ctx
     return app

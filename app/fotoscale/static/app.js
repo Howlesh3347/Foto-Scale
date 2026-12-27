@@ -6,9 +6,11 @@
   var T = function (id) { return $('[data-testid="' + id + '"]'); };
   var S = { settings: null, status: null, albums: [], tokenShown: false, timer: null, thumbFailed: {} };
 
-  var STEP_NAMES = ["Downloaded", "Downscaled", "Upscaled", "Finished"];
-  var STEP_OF = { queued: -1, downloaded: 0, downscaled: 1, upscaling: 1, upscaled: 2, finished: 3 };
-  var COUNTS = [["queued", "Waiting"], ["working", "In progress"], ["upscaling", "In Topaz"], ["finished", "Finished"], ["failed", "Failed"]];
+  // The steps of each choice, and which are done in each state.
+  var STEPS = { save: ["Saved"], upscale: ["Saved", "Upscaled", "Finished"], upscale_reduce: ["Saved", "Upscaled", "Finished"], reduce: ["Read", "Finished"] };
+  var DONE = { queued: 0, waiting: 1, upscaling: 1, upscaled: 2, finished: 3 };
+  var MODE = { save: "Save", upscale: "Upscale", upscale_reduce: "Upscale and reduce size", reduce: "Reduce size" };
+  var COUNTS = [["waiting", "Waiting"], ["upscaling", "In Gigapixel"], ["working", "In progress"], ["finished", "Finished"], ["failed", "Failed"]];
 
   function api(method, path, body) {
     var opt = { method: method, headers: {} };
@@ -46,18 +48,11 @@
 
   // -- queue
   function jobCard(j) {
-    var now = STEP_OF[j.state];
-    // where a failed job stopped: before Immich (0), shrinking (1), in Topaz (2), saving the finished file (3)
-    var failedAt = j.state !== "failed" ? -2 : !j.orig_asset ? 0 : j.skip_topaz ? 3 : j.factor ? 2 : 1;
-    var steps = STEP_NAMES.map(function (n, i) {
-      var cls = "fs-step";
-      if (j.state === "failed") cls += i < failedAt ? " is-done" : (i === failedAt ? " is-bad" : "");
-      else if (j.mode === "send" && j.state === "finished") cls += (i === 0 || i === 3) ? " is-done" : "";
-      else if (i <= now) cls += " is-done";
-      else if (i === now + 1) cls += " is-now";
-      if (j.mode === "send" && (i === 1 || i === 2)) return null;
-      if (j.skip_topaz && (i === 1 || i === 2)) return null;
-      return el("span", { class: cls, text: n });
+    var names = STEPS[j.mode] || STEPS.save, failed = j.state === "failed";
+    // a failed job stopped at its first step (never read), at Gigapixel, or while saving
+    var done = failed ? (!j.width ? 0 : 1) : j.state === "finished" ? names.length : Math.min(DONE[j.state], names.length - 1);
+    var steps = names.map(function (n, i) {
+      return el("span", { class: "fs-step" + (i < done ? " is-done" : i === done ? (failed ? " is-bad" : " is-now") : ""), text: n });
     });
     var note = j.state === "failed" ? (j.error || "Failed") : (j.error ? "Retrying: " + j.error : (j.note || ""));
     var actions = el("div", { class: "fs-job-actions" }, [
@@ -75,7 +70,7 @@
       el("div", { class: "fs-job-body" }, [
       el("div", { class: "fs-job-top" }, [
         el("span", { class: "fs-job-name", text: j.filename || j.source_url || ("Picture " + j.id) }),
-        el("span", { class: "fs-pill" + (j.mode === "process" ? " fs-pill-process" : ""), text: j.mode === "process" ? "Process" : "Send" }),
+        el("span", { class: "fs-pill" + (j.mode === "save" ? "" : " fs-pill-process"), text: MODE[j.mode] || j.mode }),
         el("span", { class: "fs-pill", text: j.album_name || "Library" }),
         actions
       ]),
@@ -97,8 +92,8 @@
   function paintStatus(st) {
     S.status = st;
     T("version").textContent = "v" + st.version;
-    var c = st.counts, working = (c.downloaded || 0) + (c.downscaled || 0) + (c.upscaled || 0);
-    var vals = { queued: c.queued || 0, working: working, upscaling: c.upscaling || 0, finished: c.finished || 0, failed: c.failed || 0 };
+    var c = st.counts, working = (c.queued || 0) + (c.upscaled || 0);
+    var vals = { waiting: c.waiting || 0, working: working, upscaling: c.upscaling || 0, finished: c.finished || 0, failed: c.failed || 0 };
     var counts = T("counts"); counts.textContent = "";
     COUNTS.forEach(function (k) { counts.appendChild(el("div", { class: "fs-count", "data-count": k[0] }, [el("b", { text: String(vals[k[0]]) }), el("span", { text: k[1] })])); });
     var list = T("jobs"); list.textContent = "";
@@ -107,14 +102,14 @@
     T("pause").textContent = st.paused ? "Resume" : "Pause";
     var b = T("banner"), problems = [];
     if (!st.immich_ready) problems.push("Add your Immich API key in Settings to start.");
-    if (st.topaz && st.topaz.signed_in === false) problems.push("Topaz is not signed in. Open the Topaz tab and sign in once.");
+    var seen = (st.pc && st.pc.seen) || 0, here = seen * 1000 > Date.now() - 120000;
+    if (!here && c.waiting) problems.push(c.waiting + (c.waiting === 1 ? " picture waits" : " pictures wait") + " for Gigapixel. Open Harrbor on your PC to go on.");
+    if (st.pc && st.pc.problem) problems.push("Gigapixel: " + st.pc.problem);
     if (st.paused) problems.push("Paused: new pictures wait until you press Resume.");
     b.hidden = !problems.length; b.textContent = problems.join(" ");
-    var ts = T("topaz-status"), tz = st.topaz || {};
-    if (tz.reading) { ts.textContent = "Reading models from Topaz… (a minute or two: it opens each one, More included)"; ts.className = "fs-status"; }
-    else if (tz.signed_in === true) { ts.textContent = "Signed in to Topaz."; ts.className = "fs-status is-good"; }
-    else if (tz.signed_in === false) { ts.textContent = "Not signed in: " + (tz.error || ""); ts.className = "fs-status is-bad"; }
-    else if (tz.error) { ts.textContent = tz.error; ts.className = "fs-status is-bad"; }
+    var ps = T("pc-status");
+    ps.textContent = here ? "Harrbor on your PC is ready." : seen ? "Harrbor on your PC was last here " + when(seen) + "." : "Harrbor on your PC has not been here yet.";
+    ps.className = "fs-status" + (here ? " is-good" : "");
   }
   function refresh() {
     return api("GET", "/api/status").then(paintStatus).catch(function (e) { var b = T("banner"); b.hidden = false; b.textContent = "Foto Scale is not answering: " + e.message; });
@@ -176,19 +171,15 @@
     sel.textContent = "";
     values.forEach(function (v, i) { sel.appendChild(el("option", { value: v, text: labels ? labels[i] : v })); });
   }
-  var DS_LABEL = { "lanczos3": "Lanczos3", "catmull-rom": "Catmull-Rom", "magic-kernel-sharp": "Magic Kernel Sharp", "area": "Area" };
   function paintSettings(r) {
     S.settings = r.settings;
-    if (r.downscalers) fillSelect(T("downscaler"), r.downscalers, r.downscalers.map(function (d) { return DS_LABEL[d] || d; }));
+    if (r.models) fillSelect(T("model"), r.models);
+    if (r.factors) fillSelect(T("factor"), r.factors, r.factors.map(function (f) { return f + "x"; }));
     $$("[data-key]").forEach(function (inp) {
       var v = S.settings[inp.dataset.key];
       if (inp.type === "checkbox") inp.checked = !!v; else inp.value = v === undefined || v === null ? "" : v;
       paintVal(inp);
     });
-    var fam = T("family"), models = S.settings.topaz_models || {};
-    fillSelect(fam, Object.keys(models));
-    fam.value = S.settings.topaz_family;
-    paintModels();
     T("address").value = location.origin;
     // 0.2.0: the extension downloads come set up with the address this page is open at
     T("ext-chrome").href = "/api/extension/chrome?address=" + encodeURIComponent(location.origin);
@@ -198,11 +189,6 @@
       T("ext-firefox").removeAttribute("download");
       T("ext-firefox").href += "&install=1";
     }
-  }
-  function paintModels() {
-    var models = (S.settings.topaz_models || {})[T("family").value] || [];
-    fillSelect(T("model"), models);
-    T("model").value = models.indexOf(S.settings.topaz_model) >= 0 ? S.settings.topaz_model : (models[0] || "");
   }
   function paintVal(inp) {
     if (inp.type !== "range") return;
@@ -215,7 +201,7 @@
     var out = {};
     $$("[data-key]").forEach(function (inp) {
       var k = inp.dataset.key, v = inp.type === "checkbox" ? inp.checked : inp.value;
-      if (inp.type === "range" || inp.type === "number") v = Number(v);
+      if (inp.type === "range" || "number" in inp.dataset) v = Number(v);
       out[k] = v;
     });
     return out;
@@ -227,9 +213,6 @@
       .catch(function (e) { msg(T("save-msg"), e.message, "bad"); throw e; });
   }
   T("save").addEventListener("click", function () { save().catch(function () {}); });
-  T("inflight").addEventListener("change", function () { save().catch(function () {}); });
-  T("family").addEventListener("change", function () { paintModels(); save({ topaz_family: T("family").value, topaz_model: T("model").value }).catch(function () {}); });
-  T("model").addEventListener("change", function () { save({ topaz_family: T("family").value, topaz_model: T("model").value }).catch(function () {}); });
   T("immich-test").addEventListener("click", function () {
     var out = T("immich-msg"); msg(out, "Saving and testing…");
     save().then(function () { return api("POST", "/api/immich/test"); }).then(function (r) {
@@ -237,28 +220,6 @@
       else msg(out, r.error, "bad");
     }).catch(function (e) { msg(out, e.message, "bad"); });
   });
-  T("topaz-check").addEventListener("click", function () {
-    T("topaz-status").textContent = "Checking…"; T("topaz-status").className = "fs-status";
-    api("POST", "/api/topaz/signin_check").then(function () { setTimeout(refresh, 4000); });
-  });
-  T("topaz-view").addEventListener("click", function () { api("POST", "/api/topaz/open_signin").catch(function () {}); });
-  T("refresh-models").addEventListener("click", function () {
-    // 0.2.3: watch until the reading is done (it opens every model, More included), then show the new list
-    var started = Date.now(), seenReading = false, btn = T("refresh-models");
-    btn.disabled = true;
-    api("POST", "/api/topaz/refresh_models").then(function () {
-      (function poll() {
-        api("GET", "/api/status").then(function (st) {
-          paintStatus(st);
-          var tz = st.topaz || {};
-          if (tz.reading) seenReading = true;
-          var done = (seenReading && !tz.reading) || (tz.models_read && tz.models_read * 1000 > started) || Date.now() - started > 300000;
-          if (done) { btn.disabled = false; loadSettings(); } else setTimeout(poll, 2000);
-        }).catch(function () { btn.disabled = false; });
-      })();
-    }).catch(function () { btn.disabled = false; });
-  });
-
   // -- devices
   T("token-show").addEventListener("click", function () {
     if (S.tokenShown) { T("token").type = "password"; S.tokenShown = false; T("token-show").textContent = "Show"; return; }
@@ -303,7 +264,8 @@
   // -- start
   var start = (location.hash || "#queue").slice(1);
   if ($('[data-tab="' + start + '"]')) showTab(start);
-  Promise.all([loadSettings(), refresh(), loadAlbums()]).then(function () { document.body.setAttribute("data-ready", "1"); });
+  var loadChoices = api("GET", "/api/choices").then(function (r) { fillSelect(T("mode"), r.choices.map(function (c) { return c.id; }), r.choices.map(function (c) { return c.title; })); T("mode").value = "upscale_reduce"; });
+  Promise.all([loadSettings(), refresh(), loadAlbums(), loadChoices]).then(function () { document.body.setAttribute("data-ready", "1"); });
   S.timer = setInterval(function () { if (!document.hidden) refresh(); }, 4000);
   window.FotoScale = { refresh: refresh, state: S };
 })();

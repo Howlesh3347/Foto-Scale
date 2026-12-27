@@ -6,37 +6,42 @@ import os
 import secrets
 import threading
 
-DOWNSCALERS = ["lanczos3", "catmull-rom", "magic-kernel-sharp", "area"]
 OUTPUT_FORMATS = ["webp", "match"]          # match: JPG originals become jpegli JPG, the rest WebP
+MODELS = ["Wonder 4", "Wonder 3.5", "Wonder 3"]
+FACTORS = [2, 4, 6]
+LONGEST_SIDE = 32000                        # Gigapixel's own limit for a finished picture
+
+# What can be done with a picture. The page, the browser extension, Harrbor's share sheet and Immich all use these.
+CHOICES = [
+    {"id": "save", "title": "Save", "about": "As it is"},
+    {"id": "upscale", "title": "Upscale", "about": "Keeps the full-size file", "to": "Foto Scale"},
+    {"id": "upscale_reduce", "title": "Upscale and reduce size", "about": "Same look, much smaller file", "to": "Foto Scale"},
+    {"id": "reduce", "title": "Reduce size", "about": "No upscaling, only a smaller file", "to": "Foto Scale"},
+]
+SHARE = ["save", "upscale", "upscale_reduce"]
+MODES = [c["id"] for c in CHOICES]
+OLD_MODES = {"send": "save", "process": "upscale_reduce"}      # extensions from before 0.4.0
 
 DEFAULTS = {
     # 0.3.0: Immich as Harrbor's server runs it; reached inside the server, so Immich can stay behind the sign-in
     "immich_url": os.environ.get("FOTOSCALE_IMMICH_URL") or "http://immich_migrated-immich-1:2283",
     "immich_key": "",
     "capture_token": "",                    # filled in on first start
-    "topaz_url": "https://app.topazlabs.com/",
-    "topaz_family": "Wonder",
-    "topaz_model": "Wonder 4",
-    "topaz_models": {                       # refreshed from the Topaz page; these are the known ones
-        "Wonder": ["Wonder 4", "Wonder 3.5", "Wonder 3"],
-        "Bloom 2": ["Bloom 2"],
-    },
-    "max_in_flight": 2,                     # Topaz runs started but not yet downloaded
-    "downscaler": "lanczos3",
-    "min_mp": 30.0,
-    "target_mp": 31.0,
-    "max_mp": 32.0,
+    "upscale_model": "Wonder 4",
+    "upscale_factor": 6,
+    "upscale_cloud": True,                  # Topaz's computers instead of your own graphics card
     "output_format": "webp",
     "webp_quality": 90,
     "jpegli_distance": 1.2,
     "tag_root": "Foto Scale",
+    "from_immich": True,                    # tags in Immich start work (see orders in pipeline.py)
     "stack_original": True,
-    "human_delay": [0.6, 2.2],              # seconds between steps in the Topaz page, like a person
     "paused": False,
 }
 
-TAGS = {"downloaded": "Downloaded", "downscaled": "Downscaled", "upscaled": "Upscaled",
-        "finished": "Finished", "failed": "Failed"}
+TAGS = {"waiting": "Waiting", "finished": "Finished", "failed": "Failed"}
+# Giving a picture one of these tags in Immich, on the web or in the phone app, starts the work.
+ORDERS = {"Upscale": "upscale", "Upscale and reduce size": "upscale_reduce", "Reduce size": "reduce"}
 
 
 class SettingsError(ValueError):
@@ -59,65 +64,36 @@ def validate(new, current):
     for k, v in (new or {}).items():
         if k not in DEFAULTS or k == "capture_token":
             continue
-        if k in ("immich_url", "topaz_url"):
+        if k == "immich_url":
             v = str(v).strip()
             if not v.startswith(("http://", "https://")):
                 raise SettingsError("%s must start with http:// or https://" % k)
-            v = v.rstrip("/") + ("/" if k == "topaz_url" else "")
+            v = v.rstrip("/")
         elif k == "immich_key":
             v = str(v).strip()
             if v.startswith("•"):            # the masked value came back unchanged
                 continue
-        elif k == "downscaler":
-            if v not in DOWNSCALERS:
-                raise SettingsError("unknown downscaler")
         elif k == "output_format":
             if v not in OUTPUT_FORMATS:
                 raise SettingsError("unknown output format")
-        elif k == "max_in_flight":
-            v = _num(v, 1, 4, "Pictures in Topaz at once", int)
+        elif k == "upscale_model":
+            if v not in MODELS:
+                raise SettingsError("unknown model")
+        elif k == "upscale_factor":
+            v = _num(v, 2, 6, "Scale", int)
+            if v not in FACTORS:
+                raise SettingsError("Scale must be 2, 4 or 6")
         elif k == "webp_quality":
             v = _num(v, 50, 100, "WebP quality", int)
         elif k == "jpegli_distance":
             v = _num(v, 0.5, 3.0, "jpegli strength")
-        elif k in ("min_mp", "target_mp", "max_mp"):
-            v = _num(v, 4, 64, k)
-        elif k in ("stack_original", "paused"):
+        elif k in ("stack_original", "paused", "upscale_cloud", "from_immich"):
             v = bool(v)
-        elif k == "human_delay":
-            if not (isinstance(v, (list, tuple)) and len(v) == 2):
-                raise SettingsError("human_delay must be [min, max]")
-            v = [_num(v[0], 0.1, 10, "delay"), _num(v[1], 0.1, 20, "delay")]
-            if v[0] > v[1]:
-                raise SettingsError("delay min is above max")
-        elif k == "topaz_models":
-            if not isinstance(v, dict) or not all(isinstance(x, list) for x in v.values()):
-                raise SettingsError("topaz_models must map families to lists")
-        elif k in ("topaz_family", "topaz_model", "tag_root"):
+        elif k == "tag_root":
             v = str(v).strip()
             if not v:
                 raise SettingsError("%s can't be empty" % k)
         s[k] = v
-    if not s["min_mp"] <= s["target_mp"] <= s["max_mp"]:
-        raise SettingsError("target size must sit between the lowest and highest size")
-    tidy_models(s)
-    return s
-
-
-def tidy_models(s):
-    """0.2.3: keep the model list and the chosen model sensible.
-    - A family listed with only its own name where the known list has real versions ("Wonder": ["Wonder"], saved by
-      0.2.1's misread of the real page) gets the known versions back.
-    - The chosen family and version must be on the list: else the family's first version (Wonder 4 for Wonder)."""
-    models = {k: [str(x) for x in v if str(x).strip()] for k, v in (s.get("topaz_models") or {}).items() if isinstance(v, list)}
-    for fam, known in DEFAULTS["topaz_models"].items():
-        if fam not in models or not models[fam] or (models[fam] == [fam] and known != [fam]):
-            models[fam] = list(known)
-    s["topaz_models"] = models
-    if s.get("topaz_family") not in models:
-        s["topaz_family"] = DEFAULTS["topaz_family"]
-    if s.get("topaz_model") not in models[s["topaz_family"]]:
-        s["topaz_model"] = models[s["topaz_family"]][0]
     return s
 
 
@@ -132,11 +108,6 @@ class Settings:
             self.values.update({k: v for k, v in saved.items() if k in DEFAULTS})
         except (OSError, ValueError):
             pass
-        before = json.dumps([self.values.get("topaz_models"), self.values.get("topaz_family"), self.values.get("topaz_model")])
-        tidy_models(self.values)
-        if os.path.exists(self.path) and before != json.dumps([self.values["topaz_models"], self.values["topaz_family"],
-                                                              self.values["topaz_model"]]):
-            self._save()
         if not self.values["capture_token"]:
             self.values["capture_token"] = "fs_" + secrets.token_hex(24)
             self._save()

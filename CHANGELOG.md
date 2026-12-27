@@ -2,6 +2,16 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.4.0 — 2026-12-27 — Gigapixel on the PC
+- Four choices everywhere: Save, Upscale, Upscale and reduce size, Reduce size. Extensions from before go on working.
+- Upscaling is done by Topaz Gigapixel on your PC, worked by Harrbor there: Wonder 4, 6x and cloud render unless you
+  change it. The 32 MP limit, the shrinking before it and the Topaz website are gone, and with them the browser that ran
+  on the server.
+- Pictures already in Immich: the tags Upscale, Upscale and reduce size, and Reduce size start the work, on the web and
+  in the phone app.
+- "Upscale" keeps Gigapixel's own file; the other two save a small one. A file that would not get smaller stays as it is.
+- Tests: the flow with a stand-in for Gigapixel, results that do not fit, tags taken once, old jobs and extensions.
+
 ## 0.3.1 — 2026-12-24 — Topaz sign-in is read right
 - Topaz now shows its tools to visitors, so Foto Scale said "signed in" when it was not. It looks for Topaz's Log in
   button and sign-up window, and asks you to sign in before it starts a picture.

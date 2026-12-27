@@ -75,8 +75,8 @@ def wait_menus(sw):
 def test_menu_in_a_real_chrome(browser_with_extension):
     ctx, sw, ext_id = browser_with_extension
     m = wait_menus(sw)
-    assert [x["title"] for x in m if "parentId" not in x] == ["Download and Send to Harrbor", "Download and Process with Harrbor"]
-    assert [x["title"] for x in m if x.get("parentId") == "process" and x.get("type") != "separator"] == \
+    assert [x["title"] for x in m if "parentId" not in x] == ["Save to Harrbor", "Upscale with Harrbor", "Upscale and reduce size with Harrbor"]
+    assert [x["title"] for x in m if x.get("parentId") == "upscale_reduce" and x.get("type") != "separator"] == \
         ["Library (no album)", "Artwork", "Wallpapers"]
 
 
@@ -86,12 +86,12 @@ def test_send_a_picture_from_a_web_page(browser_with_extension, app_server, site
     page = ctx.new_page()
     page.goto(site.url + "/post/1")
     src = page.eval_on_selector("#art", "e => e.src")
-    # what the browser hands the extension when you pick "Download and Process with Harrbor > Artwork" on that picture
+    # what the browser hands the extension when you pick "Upscale and reduce size with Harrbor > Artwork" on that picture
     r = sw.evaluate("""([src, pageUrl]) => globalThis.__fotoScale.onMenuClick(
-        {menuItemId: "process|alb-1", srcUrl: src, pageUrl: pageUrl}, {id: 1, url: pageUrl})""", [src, page.url])
+        {menuItemId: "upscale_reduce|alb-1", srcUrl: src, pageUrl: pageUrl}, {id: 1, url: pageUrl})""", [src, page.url])
     assert r["how"] == "file" and r["albumName"] == "Artwork"
     (j,) = app_server.ctx.jobs.list(5)
-    assert (j["mode"], j["album_name"], j["filename"], j["page_url"]) == ("process", "Artwork", "art.png", site.url + "/post/1")
+    assert (j["mode"], j["album_name"], j["filename"], j["page_url"]) == ("upscale_reduce", "Artwork", "art.png", site.url + "/post/1")
     with open(os.path.join(app_server.ctx.pipeline.dir_for({"id": j["id"]}), "original"), "rb") as f:
         assert f.read() == site.data
 

@@ -25,13 +25,7 @@ def test_image_is_built_on_arm64():
 def test_dockerfile_matches():
     d = open(os.path.join(APP_DIR, "Dockerfile")).read()
     assert "EXPOSE 8765" in d and "FOTOSCALE_PORT=8765" in d
-    pw = re.search(r"playwright/python:v([\d.]+)", d).group(1)
-    req = open(os.path.join(APP_DIR, "requirements.txt")).read()
-    assert "playwright==" + pw in req, "the browser image and the Python package must be the same Playwright version"
-    for tool in ("xvfb", "x11vnc", "novnc", "websockify", "libvips42"):
-        assert tool in d
-    e = open(os.path.join(APP_DIR, "entrypoint.sh")).read()
-    assert "-localhost" in e and "127.0.0.1:6080" in e, "the VNC server must never listen outside the container"
+    assert "playwright" not in d and "novnc" not in d, "no browser runs on the server any more"
     assert "x86_64" not in d, "the server is arm64"
 
 

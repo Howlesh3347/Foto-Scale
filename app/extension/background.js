@@ -1,8 +1,9 @@
 /* Foto Scale for Chrome, Edge and Firefox: right-click a picture to send it to Foto Scale on your server.
 
-   Two entries in the picture's menu, each with your Immich albums under it ("Library" first, no album):
-     Download and Send to Harrbor       the picture goes into Immich as it is
-     Download and Process with Harrbor  Foto Scale upscales it with Topaz, saves it as WebP and stacks it
+   Entries in the picture's menu, each with your Immich albums under it ("Library" first, no album):
+     Save to Harrbor                      the picture goes into Immich as it is
+     Upscale with Harrbor                 Gigapixel on your PC upscales it; the full-size file is kept
+     Upscale and reduce size with Harrbor the same, saved as a much smaller file
    How the picture travels:
      X and Pixiv pictures   the link goes to Foto Scale, which fetches the full-size original itself
      anything else          the extension reads the picture in your browser (it works on sites that need your
@@ -11,7 +12,7 @@
 "use strict";
 
 const B = globalThis.browser || globalThis.chrome;
-const MODES = [["send", "Download and Send to Harrbor"], ["process", "Download and Process with Harrbor"]];
+const MODES = [["save", "Save to Harrbor"], ["upscale", "Upscale with Harrbor"], ["upscale_reduce", "Upscale and reduce size with Harrbor"]];
 const SERVER_FETCHES = [/(^|\.)twimg\.com$/i, /(^|\.)pximg\.net$/i];   // Foto Scale gets the originals of these itself
 const MAX_BYTES = 100 * 1024 * 1024;
 const MAX_ALBUMS = 40;
@@ -162,13 +163,13 @@ async function onMenuClick(info, tab) {
   const bar = id.indexOf("|");
   if (bar < 0) return null;
   const mode = id.slice(0, bar), album = id.slice(bar + 1);
-  if (mode !== "send" && mode !== "process") return null;
+  if (!MODES.some(m => m[0] === mode)) return null;
   try {
     const r = await capture(mode, album, info.srcUrl || "", info.pageUrl || (tab && tab.url) || "", tab);
     const where = r.albumName ? "album " + r.albumName : "your library";
     await badge("✓", "#2e9e5b");
-    await notify(mode === "process" ? "Sent for processing" : "Sent to Immich",
-      (mode === "process" ? "Foto Scale will upscale it and put it in " : "Foto Scale is putting it in ") + where + ".");
+    await notify(mode === "save" ? "Sent to Immich" : "Sent to be upscaled",
+      (mode === "save" ? "Foto Scale is putting it in " : "It will be upscaled and put in ") + where + ".");
     return r;
   } catch (e) {
     await badge("!", "#d93a3a");

@@ -1,15 +1,16 @@
 """The worker: moves each job through its steps and keeps the Immich tags in step with it.
 
-send:    queued -> (download, put in Immich) -> finished
-process: queued -> downloaded -> downscaled -> upscaling -> upscaled -> finished
-         (pictures already at the target size go downloaded -> upscaled, skipping Topaz)
-The original keeps the progress tag (Downloaded, Downscaled, Upscaled). When the finished file is in Immich
-it gets "Finished", the original loses its progress tag, and the two are stacked with the finished one on top.
+save:             queued -> finished
+reduce:           queued -> upscaled -> finished                    (nothing to upscale, only a smaller file)
+upscale(_reduce): queued -> waiting -> upscaling -> upscaled -> finished
+
+Upscaling happens in Topaz Gigapixel on your PC: Harrbor there takes what is "waiting" and brings the result back
+(pc_* below). Pictures come from outside, or from Immich itself: one tagged "Foto Scale/Upscale" there is taken up and
+loses that tag (take_orders). The finished file is stacked on top of the original.
 """
 
 import datetime
 import os
-import random
 import re
 import shutil
 import threading
@@ -19,11 +20,10 @@ import urllib.parse
 import urllib.request
 
 from . import imaging
-from .config import TAGS
+from .config import LONGEST_SIDE, ORDERS, TAGS
 from .immich import Immich, ImmichError
-from .topaz import NotSignedIn, TopazError, human_gap
 
-IDLE_CLOSE = 300                             # seconds without use before the Topaz browser closes (0.1.6)
+ORDERS_EVERY = 10                            # seconds between looks at Immich's tags
 RETRY_WAIT = [30, 120, 600]              # seconds before the 2nd, 3rd and 4th try
 SAFE = re.compile(r"[^\w.\- ()\[\]]+", re.U)
 
@@ -82,7 +82,7 @@ def fetch(url, dst, page_url=None, timeout=120):
 
 
 class Pipeline:
-    def __init__(self, jobs, settings, data_dir, topaz_factory=None, immich_factory=None, rng=None):
+    def __init__(self, jobs, settings, data_dir, immich_factory=None):
         self.jobs = jobs
         self.settings = settings
         self.data_dir = data_dir
@@ -90,53 +90,13 @@ class Pipeline:
         os.makedirs(self.work, exist_ok=True)
         self.thumbs = os.path.join(data_dir, "thumbs")       # 0.2.6: a small preview per picture, kept after it is done
         os.makedirs(self.thumbs, exist_ok=True)
-        self.topaz_factory = topaz_factory
         self.immich_factory = immich_factory or (lambda s: Immich(s["immich_url"], s["immich_key"]))
-        self.rng = rng or random.Random()
-        self.topaz = None
-        self.topaz_used = 0.0                # 0.1.6: when the browser was last needed (it closes after IDLE_CLOSE)
-        self.viewers = 0                     # browser views (noVNC) connected right now
-        self.topaz_state = {"signed_in": None, "error": "", "checked": 0}
-        self.next_submit = 0.0
+        self.orders_at = 0.0
+        self.pc_seen = 0.0                   # when Harrbor on the PC last asked for work
+        self.pc_problem = ""
         self.stop_flag = threading.Event()
         self.wake = threading.Event()
         self.thread = None
-        self.gap = (4.0, 14.0)
-        self.commands = []                   # ("signin_check" | "refresh_models" | "open_signin") run in the worker thread
-        self.cmd_lock = threading.Lock()
-
-    def command(self, name):
-        with self.cmd_lock:
-            if name not in self.commands:
-                self.commands.append(name)
-        self.wake.set()
-
-    def run_commands(self):
-        with self.cmd_lock:
-            todo, self.commands = self.commands, []
-        for name in todo:
-            try:
-                t = self.get_topaz()
-                if name == "signin_check":
-                    ok = t.signed_in()
-                    self.topaz_state.update(signed_in=bool(ok), error="" if ok else "not signed in", checked=time.time())
-                elif name == "open_signin":          # show Topaz in the browser so it can be signed in to
-                    t.show()                         # 0.1.4: never reloads a page that is already there
-                    self.topaz_state.update(error="", checked=time.time())
-                elif name == "refresh_models":
-                    self.topaz_state.update(reading=True)          # 0.2.3: the page says so while it reads
-                    try:
-                        found = t.models()
-                    finally:
-                        self.topaz_state.update(reading=False)
-                    if found:
-                        self.settings.update({"topaz_models": found})
-                    self.topaz_state.update(signed_in=True, error="", checked=time.time(), models_read=time.time())
-            except NotSignedIn as e:
-                self.topaz_state.update(signed_in=False, error=str(e), checked=time.time())
-            except Exception as e:
-                self.topaz_state.update(error="%s: %s" % (type(e).__name__, e), checked=time.time())
-                self.close_topaz()
 
     # -- helpers
     def dir_for(self, job):
@@ -192,20 +152,82 @@ class Pipeline:
 
     @staticmethod
     def tag_state(job):
-        return {"downloaded": "downloaded", "downscaled": "downscaled", "upscaling": "downscaled",
-                "upscaled": "upscaled"}.get(job["state"])
+        return "waiting" if job["state"] in ("waiting", "upscaling", "upscaled") and job["mode"] != "reduce" else None
+
+    # -- pictures already in Immich
+    def take_orders(self, now=None):
+        """Starts work for pictures that were given an order tag in Immich."""
+        now = now or time.time()
+        s = self.settings.get()
+        if not s["from_immich"] or not s["immich_key"] or now - self.orders_at < ORDERS_EVERY:
+            return 0
+        self.orders_at = now
+        taken = 0
+        im = self.immich()
+        for label, mode in ORDERS.items():
+            name = "%s/%s" % (s["tag_root"], label)
+            try:
+                for a in im.tagged(name):
+                    # First the tag, so a picture is never taken up twice.
+                    im.untag(name, [a["id"]])
+                    if self.jobs.busy_with(a["id"]):
+                        continue
+                    jid = self.jobs.add(mode=mode, filename=safe_name(a["name"]), orig_asset=a["id"], in_immich=1,
+                                        taken=a["taken"])
+                    self.jobs.event(jid, "Asked for in Immich")
+                    taken += 1
+            except ImmichError:
+                return taken                 # not reachable right now; the tags are still there next time
+        return taken
+
+    # -- the PC with Gigapixel
+    def pc_next(self):
+        """The oldest picture that waits for Gigapixel, now on its way there. None when there is nothing."""
+        self.pc_seen = time.time()
+        if self.settings.get("paused"):
+            return None
+        for job in self.jobs.ready("waiting"):
+            self.jobs.update(job["id"], state="upscaling", note="On your PC")
+            self.jobs.event(job["id"], "Taken by your PC")
+            return self.pc_job(self.jobs.get(job["id"]))
+        return None
+
+    def pc_job(self, job):
+        s = self.settings.get()
+        return {"id": job["id"], "filename": job["filename"], "fmt": job["fmt"], "factor": job["factor"],
+                "model": s["upscale_model"], "cloud": s["upscale_cloud"]}
+
+    def pc_result(self, jid, path):
+        """Gigapixel's finished picture is at `path`."""
+        job = self.jobs.get(jid)
+        info = imaging.probe(path)
+        want = (job["width"] * job["factor"], job["height"] * job["factor"])
+        # A phone's photo may come back turned upright.
+        if any(abs(a - b) > job["factor"] for a, b in zip(sorted(want), sorted((info["w"], info["h"])))):
+            raise ValueError("expected %dx%d, got %dx%d" % (want + (info["w"], info["h"])))
+        os.replace(path, os.path.join(self.dir_for(job), "upscaled"))
+        self.jobs.update(jid, state="upscaled", note="", error="", attempts=0)
+        self.jobs.event(jid, "Upscaled to %dx%d" % (info["w"], info["h"]))
+        self.wake.set()
+
+    def pc_failed(self, jid, why):
+        self.jobs.update(jid, state="waiting", note="")
+        self.fail(self.jobs.get(jid), why)
 
     # -- steps
     def step_queued(self, job):
         d = self.dir_for(job)
         src = os.path.join(d, "original")
         if not os.path.exists(src):                 # the extension sends the file; a link is downloaded here
-            if not job.get("source_url"):
+            if job.get("in_immich"):
+                self.immich().download(job["orig_asset"], src)
+            elif not job.get("source_url"):
                 raise RuntimeError("no picture and no link to download it from")
-            used, _ = fetch(original_url(job["source_url"]), src, job.get("page_url"))
-            if not job.get("filename"):
-                self.jobs.update(job["id"], filename=safe_name(urllib.parse.urlsplit(used).path))
-                job = self.jobs.get(job["id"])
+            else:
+                used, _ = fetch(original_url(job["source_url"]), src, job.get("page_url"))
+                if not job.get("filename"):
+                    self.jobs.update(job["id"], filename=safe_name(urllib.parse.urlsplit(used).path))
+                    job = self.jobs.get(job["id"])
         info = imaging.probe(src)
         self.make_thumb(job["id"], src)
         name = safe_name(job.get("filename") or "picture")
@@ -214,76 +236,53 @@ class Pipeline:
             name = os.path.splitext(name)[0] + ext
         im = self.immich()
         taken = job.get("taken") or imaging.taken_date(src) or now_iso()
-        up = im.upload(src, "fotoscale-%d-original" % job["id"], taken, filename=name)
-        aid = up["id"]
-        if job.get("album_id"):
-            im.add_to_album(job["album_id"], [aid])
-        final_state = "finished" if job["mode"] == "send" else "downloaded"
-        self.set_tag(im, job, aid, final_state)
+        if job.get("in_immich"):
+            aid, where = job["orig_asset"], "Read from Immich"
+        else:
+            up = im.upload(src, "fotoscale-%d-original" % job["id"], taken, filename=name)
+            aid = up["id"]
+            where = "In Immich" + (" (already there)" if up.get("status") == "duplicate" else "")
+            if job.get("album_id"):
+                im.add_to_album(job["album_id"], [aid])
+                where += ", album %s" % job["album_name"]
         self.jobs.update(job["id"], orig_asset=aid, filename=name, width=info["w"], height=info["h"], fmt=info["fmt"],
-                         alpha=int(info["alpha"]), taken=taken, state=final_state, error="", attempts=0,
-                         finished=time.time() if final_state == "finished" else None)
-        self.jobs.event(job["id"], "In Immich%s%s" % (" (already there)" if up.get("status") == "duplicate" else "",
-                                                      (", album " + job["album_name"]) if job.get("album_name") else ""))
-        if final_state == "finished":
+                         alpha=int(info["alpha"]), taken=taken)
+        self.jobs.event(job["id"], where)
+        if job["mode"] == "save":
+            self.set_tag(im, job, aid, "finished")
+            self.jobs.update(job["id"], state="finished", error="", attempts=0, finished=time.time())
             self.cleanup(job)
-
-    def step_downloaded(self, job):
-        s = self.settings.get()
-        d = self.dir_for(job)
-        src = os.path.join(d, "original")
-        p = imaging.plan(job["width"], job["height"], s["min_mp"], s["target_mp"], s["max_mp"])
-        if p["skip"]:
+        elif job["mode"] == "reduce":
             shutil.copyfile(src, os.path.join(d, "upscaled"))
-            self.jobs.update(job["id"], skip_topaz=1, factor=1, tw=job["width"], th=job["height"], state="upscaled",
-                             error="", attempts=0)
-            self.jobs.event(job["id"], "Already %.1f MP: Topaz skipped" % (job["width"] * job["height"] / 1e6))
-            return
-        imaging.downscale(src, os.path.join(d, "downscaled.png"), p["tw"], p["th"], s["downscaler"])
-        im = self.immich()
-        self.set_tag(im, job, job["orig_asset"], "downscaled", "downloaded")
-        self.jobs.update(job["id"], factor=p["factor"], tw=p["tw"], th=p["th"], state="downscaled", error="",
-                         attempts=0)
-        self.jobs.event(job["id"], "Downscaled to %dx%d (%s), Topaz %dx gives %.1f MP" % (
-            p["tw"], p["th"], s["downscaler"], p["factor"], p["result_mp"]))
-
-    def step_downscaled(self, job):
-        s = self.settings.get()
-        if self.jobs.count("upscaling") >= s["max_in_flight"] or time.time() < self.next_submit:
-            return False
-        t = self.get_topaz()
-        run = t.submit(os.path.join(self.dir_for(job), "downscaled.png"), job["factor"], s["topaz_family"],
-                       s["topaz_model"])
-        self.next_submit = time.time() + human_gap(self.rng, *self.gap)
-        self.jobs.update(job["id"], topaz_run=run, state="upscaling", model=s["topaz_model"], error="", attempts=0)
-        self.jobs.event(job["id"], "Sent to Topaz (%s, %dx)" % (s["topaz_model"], job["factor"]))
-        return True
-
-    def step_upscaling(self, job):
-        t = self.get_topaz()
-        st = t.check(job["topaz_run"])
-        if st["state"] == "processing":
-            if st.get("percent") is not None:
-                self.jobs.update(job["id"], note="Topaz %d%%" % st["percent"])
-            return False
-        if st["state"] == "failed":
-            raise TopazError("Topaz says the run failed")
-        d = self.dir_for(job)
-        got = t.download(job["topaz_run"], d)
-        os.replace(got, os.path.join(d, "upscaled"))
-        im = self.immich()
-        self.set_tag(im, job, job["orig_asset"], "upscaled", "downscaled")
-        self.jobs.update(job["id"], state="upscaled", note="", error="", attempts=0)
-        self.jobs.event(job["id"], "Upscaled by Topaz and downloaded")
-        return True
+            self.jobs.update(job["id"], state="upscaled", error="", attempts=0)
+        else:
+            factor = imaging.factor_for(info["w"], info["h"], self.settings.get("upscale_factor"), LONGEST_SIDE)
+            if not factor:
+                return self.fail(self.jobs.get(job["id"]), "Too large to upscale: the result may be %d pixels wide or high at most" % LONGEST_SIDE, permanent=True)
+            self.set_tag(im, job, aid, "waiting")
+            self.jobs.update(job["id"], state="waiting", factor=factor, error="", attempts=0)
 
     def step_upscaled(self, job):
         s = self.settings.get()
         d = self.dir_for(job)
-        base = os.path.splitext(job["filename"] or "picture")[0] + ("-Optimized" if job.get("skip_topaz") else "-Upscaled")
-        out = imaging.optimize(os.path.join(d, "upscaled"), os.path.join(d, safe_name(base)), s["output_format"],
-                               job.get("fmt") or "", s["webp_quality"], s["jpegli_distance"])
+        big = os.path.join(d, "upscaled")
+        upscaled = job["mode"] != "reduce"
+        base = safe_name(os.path.splitext(job["filename"] or "picture")[0] + ("-Upscaled" if upscaled else "-Reduced"))
         im = self.immich()
+        if job["mode"] == "upscale":
+            fmt = imaging.probe(big)["fmt"]
+            out = os.path.join(d, "%s.%s" % (base, {"tiff": "tif"}.get(fmt, fmt)))
+            shutil.copyfile(big, out)
+        else:
+            out = imaging.optimize(big, os.path.join(d, base), s["output_format"], job.get("fmt") or "",
+                                   s["webp_quality"], s["jpegli_distance"])
+            before, after = os.path.getsize(big), os.path.getsize(out)
+            if not upscaled and after >= before:
+                self.jobs.update(job["id"], state="finished", note="Already small, nothing changed", error="",
+                                 finished=time.time(), attempts=0)
+                self.jobs.event(job["id"], "A reduced file would not be smaller")
+                return self.cleanup(job)
+            self.jobs.event(job["id"], "Reduced from %.1f to %.1f MB" % (before / 1e6, after / 1e6))
         up = im.upload(out, "fotoscale-%d-final" % job["id"], job.get("taken") or now_iso(),
                        filename=os.path.basename(out))
         fid = up["id"]
@@ -295,11 +294,11 @@ class Pipeline:
             except ImmichError:
                 pass
         self.set_tag(im, job, fid, "finished")
-        prev = "upscaled" if not job.get("skip_topaz") else "downloaded"
-        try:
-            im.untag("%s/%s" % (s["tag_root"], TAGS[prev]), [job["orig_asset"]])
-        except ImmichError:
-            pass
+        if upscaled:
+            try:
+                im.untag("%s/%s" % (s["tag_root"], TAGS["waiting"]), [job["orig_asset"]])
+            except ImmichError:
+                pass
         if s["stack_original"] and fid != job["orig_asset"]:
             try:
                 im.stack([fid, job["orig_asset"]])
@@ -312,85 +311,31 @@ class Pipeline:
     def cleanup(self, job):
         shutil.rmtree(os.path.join(self.work, str(job["id"])), ignore_errors=True)
 
-    # -- Topaz browser
-    def get_topaz(self):
-        self.topaz_used = time.time()
-        if self.topaz is None:
-            if not self.topaz_factory:
-                raise TopazError("Topaz is not set up")
-            self.topaz = self.topaz_factory(self.settings.get())
-        return self.topaz
-
-    def close_topaz(self):
-        if self.topaz is not None:
-            try:
-                self.topaz.stop()
-            except Exception:
-                pass
-            self.topaz = None
-
     # -- one pass over everything waiting
     def tick(self):
         """Do the work that is ready now. Returns True if anything moved."""
-        self.run_commands()
         if self.settings.get("paused"):
             return False
-        moved = False
-        order = [("queued", self.step_queued), ("downloaded", self.step_downloaded),
-                 ("upscaled", self.step_upscaled), ("upscaling", self.step_upscaling),
-                 ("downscaled", self.step_downscaled)]
-        for state, fn in order:
+        moved = self.take_orders() > 0
+        for state, fn in (("queued", self.step_queued), ("upscaled", self.step_upscaled)):
             for job in self.jobs.ready(state):
                 if self.stop_flag.is_set():
                     return moved
                 try:
-                    r = fn(job)
-                    moved = moved or r is not False
-                    if state == "downscaled" and r is False:
-                        break                        # Topaz is full or a pause between runs is due
-                    if state in ("upscaling", "downscaled"):
-                        self.topaz_state.update(signed_in=True, error="")
-                except NotSignedIn as e:
-                    self.topaz_state.update(signed_in=False, error=str(e))
-                    self.jobs.update(job["id"], note="Waiting for Topaz sign-in")
-                    break
-                except (TopazError, ImmichError, OSError, RuntimeError, ValueError) as e:
+                    fn(job)
+                    moved = True
+                except (ImmichError, OSError, RuntimeError, ValueError) as e:
                     self.fail(job, e)
-                    if isinstance(e, TopazError):
-                        self.close_topaz()           # start the browser afresh next time
                 except Exception as e:                # anything unexpected: keep the worker alive
                     self.fail(job, "%s: %s" % (type(e).__name__, e))
                     traceback.print_exc()
-                    if state in ("upscaling", "downscaled"):
-                        # 0.2.5: a browser that closed or crashed (TargetClosedError) is started afresh next time;
-                        # before, every retry reused the dead one and failed the same way
-                        self.close_topaz()
         return moved
-
-    def idle_close(self, now=None):
-        """0.1.6: with the Topaz page open, Chromium keeps one processor core about 60% busy even when nothing happens
-        (the server has no graphics card, so it draws everything itself). Close it after IDLE_CLOSE seconds without
-        use, unless pictures are waiting for Topaz or someone is looking at it; it opens again when needed, still
-        signed in (the browser profile is kept)."""
-        if self.topaz is None or self.viewers > 0:
-            return False
-        if self.jobs.count("downscaled") or self.jobs.count("upscaling"):
-            return False
-        if (now or time.time()) - self.topaz_used < IDLE_CLOSE:
-            return False
-        self.close_topaz()
-        return True
 
     def run(self):
         while not self.stop_flag.is_set():
             moved = self.tick()
-            try:
-                self.idle_close()
-            except Exception:
-                pass
             self.wake.wait(2 if moved else 8)
             self.wake.clear()
-        self.close_topaz()
 
     def start(self):
         self.thread = threading.Thread(target=self.run, name="pipeline", daemon=True)
