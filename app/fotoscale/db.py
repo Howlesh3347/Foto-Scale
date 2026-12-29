@@ -35,6 +35,9 @@ class Jobs:
                     self.conn.execute("ALTER TABLE jobs ADD COLUMN %s %s" % (col, typ))
             self.conn.execute("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                               "job INTEGER, at REAL, text TEXT)")
+            # 0.5.1: which tag in Immich belongs to which album, so a renamed album is recognised
+            self.conn.execute("CREATE TABLE IF NOT EXISTS album_tags (album TEXT, mode TEXT, label TEXT, "
+                              "removed INTEGER DEFAULT 0, PRIMARY KEY (album, mode))")
             # 0.4.0: Topaz's website is gone; what was on its way there goes to Gigapixel from the start.
             self.conn.execute("UPDATE jobs SET mode='upscale_reduce' WHERE mode='process'")
             self.conn.execute("UPDATE jobs SET mode='save' WHERE mode='send'")
@@ -94,6 +97,20 @@ class Jobs:
         with self.lock:
             return self.conn.execute("SELECT COUNT(*) FROM jobs WHERE orig_asset=? AND state IN (%s)"
                                      % ",".join("?" * len(ACTIVE)), [asset] + ACTIVE).fetchone()[0] > 0
+
+    def album_tags(self):
+        with self.lock:
+            return [dict(r) for r in self.conn.execute("SELECT * FROM album_tags")]
+
+    def keep_album_tag(self, album, mode, label, removed=0):
+        with self.lock:
+            self.conn.execute("INSERT OR REPLACE INTO album_tags VALUES (?,?,?,?)", (album, mode, label, removed))
+            self.conn.commit()
+
+    def forget_album_tag(self, album, mode):
+        with self.lock:
+            self.conn.execute("DELETE FROM album_tags WHERE album=? AND mode=?", (album, mode))
+            self.conn.commit()
 
     def work_on(self, asset):
         """The newest job, other than saving, that made something of this picture or made it itself."""

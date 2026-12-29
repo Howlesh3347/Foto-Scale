@@ -324,10 +324,15 @@ def create_app(ctx):
                     return err("choose what to do and an album")
                 name = "%s/%s/%s" % (ctx.settings.get("tag_root"), label, album_label(album["name"]))
                 await run_in_threadpool(lambda: ctx.pipeline.immich().tag_id(name))
+                ctx.jobs.keep_album_tag(album["id"], b["mode"], album_label(album["name"]))
             elif request.method == "DELETE":
                 tid = request.path_params["tid"]
-                if tid not in [t["id"] for t in await run_in_threadpool(list_album_tags)]:
+                gone = next((t for t in await run_in_threadpool(list_album_tags) if t["id"] == tid), None)
+                if not gone:
                     return err("no such tag", 404)
+                for t in ctx.jobs.album_tags():      # so it is not made again
+                    if (t["mode"], t["label"]) == (gone["mode"], gone["album"]):
+                        ctx.jobs.keep_album_tag(t["album"], t["mode"], t["label"], removed=1)
                 await run_in_threadpool(lambda: ctx.pipeline.immich().delete_tag(tid))
             return JSONResponse({"tags": await run_in_threadpool(list_album_tags)})
         except ImmichError as e:
