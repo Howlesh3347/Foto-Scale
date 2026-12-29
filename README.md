@@ -12,7 +12,7 @@ The store entry is in the Harrbor repository, `server/app-store/apps/foto-scale`
 sign-in; only `/api/ext/*` skips it, and asks for the Foto Scale token instead. Immich is reached inside the server.
 
 Immich API key permissions: `asset.read`, `asset.view`, `asset.download`, `asset.upload`, `asset.copy`, `album.read`,
-`albumAsset.create`, `stack.create`, `tag.read`, `tag.create`, `tag.asset`.
+`albumAsset.create`, `stack.create`, `tag.read`, `tag.create`, `tag.asset`, `tag.delete`, and for album tags and *Delete original* `album.create`, `albumAsset.delete`, `asset.delete`.
 
 ## What it does
 - **Save**: the picture goes into Immich as it is, into the library or the album you pick.
@@ -20,7 +20,8 @@ Immich API key permissions: `asset.read`, `asset.view`, `asset.download`, `asset
 - **Upscale and reduce size**: the same, saved as WebP q90.
 - **Reduce size**: no upscaling.
 
-The result gets the same date and albums and is stacked on top of the original. In Immich, the tags *Foto Scale/Upscale*,
+The result gets the same date and albums and is stacked on top of the original. A tag below one of these, named after an
+album, sends both to that album instead; *Foto Scale/Delete original* moves the original to the trash. In Immich, the tags *Foto Scale/Upscale*,
 *Upscale and reduce size* and *Reduce size* start the same work on pictures that are already there.
 
 ## Development
