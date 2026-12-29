@@ -18,7 +18,8 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import VERSION
-from .config import CHOICES, FACTORS, MODELS, MODES, OLD_MODES, OUTPUT_FORMATS, SHARE, SettingsError
+from .config import (CHOICES, FACTORS, MODELS, MODES, OLD_MODES, ORDERS, OUTPUT_FORMATS, SHARE, SettingsError,
+                     album_label)
 from .db import ACTIVE, STATES, to_json
 from .immich import ImmichError
 from .pipeline import safe_name
@@ -297,7 +298,40 @@ def create_app(ctx):
         return JSONResponse({"ok": True, "albums": n})
 
     async def choices(request):
-        return JSONResponse({"choices": CHOICES, "share": [c for c in CHOICES if c["id"] in SHARE]})
+        s = ctx.settings.get()
+        return JSONResponse({"choices": CHOICES, "share": [c for c in CHOICES if c["id"] in SHARE],
+                             # What the phone does without asking; None when it should ask.
+                             "direct": None if s["share_ask"] else {"choice": s["share_mode"], "album": s["share_album"]}})
+
+    # -- tags in Immich that name an album. They live in Immich only, so both sides always show the same.
+    def list_album_tags():
+        root = ctx.settings.get("tag_root")
+        out = []
+        for full, tid in sorted(ctx.pipeline.immich().all_tags().items(), key=lambda t: t[0].lower()):
+            for label, mode in ORDERS.items():
+                below = "%s/%s/" % (root, label)
+                if full.startswith(below):
+                    out.append({"id": tid, "mode": mode, "album": full[len(below):], "tag": full})
+        return out
+
+    async def album_tags(request):
+        try:
+            if request.method == "POST":
+                b = await request.json()
+                label = next((k for k, v in ORDERS.items() if v == b.get("mode")), None)
+                album = next((a for a in get_albums(force=True)["list"] if a["id"] == b.get("album")), None)
+                if not label or not album:
+                    return err("choose what to do and an album")
+                name = "%s/%s/%s" % (ctx.settings.get("tag_root"), label, album_label(album["name"]))
+                await run_in_threadpool(lambda: ctx.pipeline.immich().tag_id(name))
+            elif request.method == "DELETE":
+                tid = request.path_params["tid"]
+                if tid not in [t["id"] for t in await run_in_threadpool(list_album_tags)]:
+                    return err("no such tag", 404)
+                await run_in_threadpool(lambda: ctx.pipeline.immich().delete_tag(tid))
+            return JSONResponse({"tags": await run_in_threadpool(list_album_tags)})
+        except ImmichError as e:
+            return err(str(e), 502)
 
     # -- Harrbor on the PC, which works Gigapixel
     async def pc_state(request):
@@ -400,6 +434,8 @@ def create_app(ctx):
         Route("/api/albums", albums),
         Route("/api/immich/test", immich_test, methods=["POST"]),
         Route("/api/choices", choices),
+        Route("/api/album-tags", album_tags, methods=["GET", "POST"]),
+        Route("/api/album-tags/{tid}", album_tags, methods=["DELETE"]),
         Route("/api/pc", pc_state),
         Route("/api/pc", pc_note, methods=["POST"]),
         Route("/api/pc/next", pc_next, methods=["POST"]),

@@ -143,6 +143,10 @@
       sel.appendChild(el("option", { value: "", text: "Library (no album)" }));
       S.albums.forEach(function (a) { sel.appendChild(el("option", { value: a.id, text: a.name })); });
       sel.value = keep;
+      var names = S.albums.map(function (a) { return a.name; }), ids = S.albums.map(function (a) { return a.id; });
+      fillSelect(T("tag-album"), ids, names);
+      fillSelect(T("share-album"), ["last", ""].concat(ids), ["The one used last on the phone", "Library (no album)"].concat(names));
+      paintShare();
     }).catch(function () {});
   }
   var drop = T("drop");
@@ -180,6 +184,7 @@
       if (inp.type === "checkbox") inp.checked = !!v; else inp.value = v === undefined || v === null ? "" : v;
       paintVal(inp);
     });
+    paintShare();
     T("address").value = location.origin;
     // 0.2.0: the extension downloads come set up with the address this page is open at
     T("ext-chrome").href = "/api/extension/chrome?address=" + encodeURIComponent(location.origin);
@@ -190,6 +195,33 @@
       T("ext-firefox").href += "&install=1";
     }
   }
+  // The albums and the settings arrive in any order; an album that is gone counts as none.
+  function paintShare() {
+    if (!S.settings) return;
+    var a = T("share-album"); a.value = S.settings.share_album;
+    if (a.selectedIndex < 0 && !S.albums.length && S.settings.share_album) {      // Immich did not answer: keep the choice
+      a.appendChild(el("option", { value: S.settings.share_album, text: "The album chosen before" })); a.value = S.settings.share_album;
+    }
+    if (a.selectedIndex < 0) a.value = "";
+    T("share-direct").hidden = T("share-ask").checked;
+  }
+  T("share-ask").addEventListener("change", function () { T("share-direct").hidden = T("share-ask").checked; });
+
+  // -- tags in Immich that name an album
+  function paintTags(r) {
+    var list = T("album-tags"); list.textContent = "";
+    r.tags.forEach(function (t) {
+      list.appendChild(el("div", { class: "fs-item", "data-tag": t.tag }, [
+        el("span", { class: "fs-item-name", text: MODE[t.mode] + " \u2192 " + t.album }),
+        el("button", { class: "fs-btn fs-btn-sm", text: "Remove", "aria-label": "Remove the tag for " + t.album, onclick: function () { tagsCall("DELETE", "/api/album-tags/" + t.id); } })
+      ]));
+    });
+  }
+  function tagsCall(method, path, body) {
+    return api(method, path, body).then(function (r) { paintTags(r); msg(T("tag-msg"), ""); })
+      .catch(function (e) { msg(T("tag-msg"), e.message, "bad"); });
+  }
+  T("tag-add").addEventListener("click", function () { tagsCall("POST", "/api/album-tags", { mode: T("tag-mode").value, album: T("tag-album").value }); });
   function paintVal(inp) {
     if (inp.type !== "range") return;
     var out = inp.parentNode.querySelector(".fs-val");
@@ -264,8 +296,11 @@
   // -- start
   var start = (location.hash || "#queue").slice(1);
   if ($('[data-tab="' + start + '"]')) showTab(start);
-  var loadChoices = api("GET", "/api/choices").then(function (r) { fillSelect(T("mode"), r.choices.map(function (c) { return c.id; }), r.choices.map(function (c) { return c.title; })); T("mode").value = "upscale_reduce"; });
-  Promise.all([loadSettings(), refresh(), loadAlbums(), loadChoices]).then(function () { document.body.setAttribute("data-ready", "1"); });
+  var loadChoices = api("GET", "/api/choices").then(function (r) { fillSelect(T("mode"), r.choices.map(function (c) { return c.id; }), r.choices.map(function (c) { return c.title; })); T("mode").value = "upscale_reduce";
+    fillSelect(T("share-mode"), r.share.map(function (c) { return c.id; }), r.share.map(function (c) { return c.title; }));
+    var orders = r.choices.filter(function (c) { return c.id !== "save"; });
+    fillSelect(T("tag-mode"), orders.map(function (c) { return c.id; }), orders.map(function (c) { return c.title; })); T("tag-mode").value = "upscale_reduce"; });
+  Promise.all([loadChoices.then(loadSettings), refresh().then(function () { if (S.status && S.status.immich_ready) tagsCall("GET", "/api/album-tags"); }), loadAlbums()]).then(function () { document.body.setAttribute("data-ready", "1"); });
   S.timer = setInterval(function () { if (!document.hidden) refresh(); }, 4000);
   window.FotoScale = { refresh: refresh, state: S };
 })();

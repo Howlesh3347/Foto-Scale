@@ -17,6 +17,7 @@ class FakeImmich:
         self.albums = {"alb-1": {"albumName": "Artwork", "assets": set()}, "alb-2": {"albumName": "Wallpapers", "assets": set()}}
         self.tags = {}            # id -> value
         self.tagged = {}          # tag id -> set(asset ids)
+        self.trash = set()
         self.stacks = []          # [asset ids], first on top
         self.calls = []           # (method, path)
         self.fail_next = {}       # path prefix -> status, to test error handling
@@ -71,7 +72,27 @@ class FakeImmich:
             a = self.assets.get(request.path_params["aid"])
             if not a:
                 return JSONResponse({"message": "Not found"}, status_code=400)
-            return JSONResponse({"id": a["id"], "originalFileName": a["name"], "fileCreatedAt": a["created"]})
+            return JSONResponse({"id": a["id"], "originalFileName": a["name"], "fileCreatedAt": a["created"],
+                                 "isTrashed": a["id"] in self.trash})
+
+        async def assets_delete(request):
+            b = await request.json()
+            assert b["force"] is False, "nothing is ever deleted for good"
+            self.trash.update(b["ids"])
+            return Response(status_code=204)
+
+        async def album_create(request):
+            aid = "alb-%d" % (len(self.albums) + 1)
+            self.albums[aid] = {"albumName": (await request.json())["albumName"], "assets": set()}
+            return JSONResponse({"id": aid, "albumName": self.albums[aid]["albumName"]}, status_code=201)
+
+        async def album_remove(request):
+            al = self.albums.get(request.path_params["aid"])
+            if not al:
+                return JSONResponse({"message": "Not found"}, status_code=400)
+            ids = (await request.json())["ids"]
+            al["assets"].difference_update(ids)
+            return JSONResponse([{"id": i, "success": True} for i in ids])
 
         async def original(request):
             a = self.assets.get(request.path_params["aid"])
@@ -156,7 +177,10 @@ class FakeImmich:
 
         async def search(request):
             b = await request.json()
-            ids = set.intersection(*[self.tagged.get(t, set()) for t in b["tagIds"]])
+            def below(t):                    # like Immich: a tag also finds what has a tag below it
+                v = self.tags.get(t, "?")
+                return set().union(*[self.tagged[k] for k, x in self.tags.items() if x == v or x.startswith(v + "/")])
+            ids = set.intersection(*[below(t) for t in b["tagIds"]]) - self.trash
             return JSONResponse({"assets": {"items": [
                 {"id": i, "originalFileName": self.assets[i]["name"], "type": self.assets[i].get("type", "IMAGE"),
                  "fileCreatedAt": self.assets[i]["created"]} for i in sorted(ids)][:b["size"]], "nextPage": None}})
@@ -165,6 +189,9 @@ class FakeImmich:
             Route("/api/search/metadata", guard(search), methods=["POST"]),
             Route("/api/server/ping", guard(ping)),
             Route("/api/albums", guard(albums)),
+            Route("/api/albums", guard(album_create), methods=["POST"]),
+            Route("/api/assets", guard(assets_delete), methods=["DELETE"]),
+            Route("/api/albums/{aid}/assets", guard(album_remove), methods=["DELETE"]),
             Route("/api/assets", guard(upload), methods=["POST"]),
             Route("/api/assets/copy", guard(copy), methods=["PUT"]),
             Route("/api/assets/{aid}", guard(asset)),

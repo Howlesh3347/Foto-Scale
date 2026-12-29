@@ -94,6 +94,26 @@ class Immich:
     def add_to_album(self, album_id, ids):
         return self._req("PUT", "/albums/%s/assets" % album_id, {"ids": list(ids)})
 
+    def remove_from_album(self, album_id, ids):
+        return self._req("DELETE", "/albums/%s/assets" % album_id, {"ids": list(ids)})
+
+    def add_album(self, name):
+        a = self._req("POST", "/albums", {"albumName": name})
+        return {"id": a["id"], "name": a["albumName"]}
+
+    def is_there(self, aid):
+        """Whether this picture exists and is not in the trash."""
+        try:
+            return not self.asset(aid).get("isTrashed")
+        except ImmichError as e:
+            if e.status in (400, 404):
+                return False
+            raise
+
+    def trash(self, ids):
+        """Into Immich's trash, where they can be restored for as long as Immich keeps them."""
+        return self._req("DELETE", "/assets", {"ids": list(ids), "force": False})
+
     def copy_albums(self, source, target):
         """Put `target` in every album `source` is in."""
         return self._req("PUT", "/assets/copy", {"sourceId": source, "targetId": target, "albums": True,
@@ -114,11 +134,19 @@ class Immich:
                 self._tags[name] = out[-1]["id"]
         return self._tags[name]
 
+    def all_tags(self):
+        """{full name: id}, remembered for the calls that follow."""
+        self._tags = {t["value"]: t["id"] for t in self._req("GET", "/tags") or []}
+        return dict(self._tags)
+
+    def delete_tag(self, tid):
+        return self._req("DELETE", "/tags/" + tid)
+
     def tag(self, name, ids):
         return self._req("PUT", "/tags/%s/assets" % self.tag_id(name), {"ids": list(ids)})
 
     def tagged(self, name, most=50):
-        """Pictures with this tag: [{id, name, taken}]."""
+        """Pictures with this tag or one below it: [{id, name, taken}]."""
         found = self._req("POST", "/search/metadata", {"tagIds": [self.tag_id(name)], "size": most}) or {}
         return [{"id": a["id"], "name": a.get("originalFileName") or "", "taken": a.get("fileCreatedAt")}
                 for a in (found.get("assets") or {}).get("items") or [] if a.get("type", "IMAGE") == "IMAGE"]

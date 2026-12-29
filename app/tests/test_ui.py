@@ -240,6 +240,50 @@ def test_settings_show_and_save(page):
     assert s["upscale_factor"] == 4 and s["webp_quality"] == 85 and s["immich_key"] == "test-immich-key"
 
 
+def test_sharing_from_the_phone_is_set_here(page):
+    open_page(page, "#settings")
+    album, mode = page.get_by_test_id("share-album"), page.get_by_test_id("share-mode")
+    assert (mode.input_value(), album.input_value()) == ("save", "last")
+    mode.select_option("upscale")
+    album.select_option(label="Wallpapers")
+    page.get_by_test_id("save").click()
+    page.wait_for_function("() => document.querySelector('[data-testid=save-msg]').textContent === 'Saved.'")
+    open_page(page, "#settings")
+    assert (mode.input_value(), album.input_value()) == ("upscale", "alb-2")
+    page.get_by_test_id("share-ask").check()
+    assert not page.get_by_test_id("share-direct").is_visible()
+    page.get_by_test_id("save").click()
+    page.wait_for_function("() => document.querySelector('[data-testid=save-msg]').textContent === 'Saved.'")
+    assert page.ctx_app.settings.get("share_ask") is True and not page.errors
+
+
+def test_the_chosen_album_survives_saving_while_immich_is_away(page, immich):
+    page.ctx_app.settings.update({"share_album": "alb-2"})
+    immich.fail_next.update({"/api/albums": 500, "/api/tags": 500})
+    open_page(page, "#settings")
+    page.get_by_test_id("save").click()
+    page.wait_for_function("() => document.querySelector('[data-testid=save-msg]').textContent === 'Saved.'")
+    assert page.ctx_app.settings.get("share_album") == "alb-2"
+
+
+def test_album_tags_are_added_and_removed(page, immich):
+    open_page(page, "#settings")
+    rows = page.get_by_test_id("album-tags").locator(".fs-item")
+    assert rows.count() == 0 and page.get_by_test_id("tag-mode").input_value() == "upscale_reduce"
+    page.get_by_test_id("tag-album").select_option(label="Wallpapers")
+    page.get_by_test_id("tag-add").click()
+    rows.first.wait_for()
+    assert rows.locator(".fs-item-name").all_inner_texts() == ["Upscale and reduce size \u2192 Wallpapers"]
+    assert "Foto Scale/Upscale and reduce size/Wallpapers" in immich.tags.values()
+    for w, name in ((1280, "desktop"), (390, "phone")):
+        page.set_viewport_size({"width": w, "height": 900})
+        assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+        page.screenshot(path=os.path.join(SHOTS, "settings-%s.png" % name), full_page=True)
+    rows.first.get_by_role("button").click()
+    page.wait_for_function("() => !document.querySelector('.fs-item')")
+    assert "Foto Scale/Upscale and reduce size/Wallpapers" not in immich.tags.values() and not page.errors
+
+
 def test_settings_error_is_shown(page):
     open_page(page, "#settings")
     page.get_by_test_id("tag-root").fill(" ")
