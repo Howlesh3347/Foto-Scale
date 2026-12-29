@@ -343,6 +343,7 @@ def create_app(ctx):
         """What waits, and what this PC already took (after a restart it goes on with those)."""
         ctx.pipeline.pc_seen = time.time()
         return JSONResponse({"waiting": ctx.jobs.count("waiting"), "paused": ctx.settings.get("paused"),
+                             "problem": ctx.pipeline.pc_problem,
                              "taken": [ctx.pipeline.pc_job(j) for j in ctx.jobs.list(200, ["upscaling"])]})
 
     async def pc_next(request):

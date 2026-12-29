@@ -2,6 +2,11 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.5.2 — 2026-12-29 — Steps that say what is true
+- In the queue a step is grey while it is still to do, pulses while it is being done or next in line ("Waiting to
+  upscale", "Upscaling"), and turns green once it is done.
+- The queue is drawn again only when something changed.
+
 ## 0.5.1 — 2026-12-29 — Every album has its tag
 - Each album in Immich gets its "Upscale and reduce size" tag by itself. New, renamed and deleted albums are followed.
   A tag removed in Settings stays away; the switch there turns this off.

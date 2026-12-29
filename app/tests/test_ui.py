@@ -65,8 +65,7 @@ def card(page, jid):
 def steps(page, jid):
     out = {}
     for s in card(page, jid).locator(".fs-step").all():
-        cls = s.get_attribute("class")
-        out[s.inner_text()] = "done" if "is-done" in cls else "now" if "is-now" in cls else "bad" if "is-bad" in cls else "-"
+        out[s.inner_text()] = s.get_attribute("class").split("is-")[1]
     return out
 
 
@@ -90,16 +89,38 @@ def test_tabs_switch(page):
 def test_queue_cards_show_each_step(page):
     ids = seed(page.ctx_app)
     open_page(page)
-    assert steps(page, ids["queued"]) == {"Saved": "now", "Upscaled": "-", "Finished": "-"}
-    assert steps(page, ids["waiting"]) == {"Saved": "done", "Upscaled": "now", "Finished": "-"}
-    assert steps(page, ids["upscaling"])["Upscaled"] == "now"
+    assert steps(page, ids["queued"]) == {"Saving": "now", "Upscale": "todo", "Finish": "todo"}
+    assert steps(page, ids["waiting"]) == {"Saved": "done", "Waiting to upscale": "now", "Finish": "todo"}
+    assert steps(page, ids["upscaling"]) == {"Saved": "done", "Upscaling": "now", "Finish": "todo"}
     assert "Cloud render" in card(page, ids["upscaling"]).inner_text()
     assert steps(page, ids["finished"]) == {"Read": "done", "Finished": "done"}
     assert steps(page, ids["save"]) == {"Saved": "done"}
-    assert steps(page, ids["failed"]) == {"Saved": "done", "Upscaled": "bad", "Finished": "-"}
+    assert steps(page, ids["failed"]) == {"Saved": "done", "Not upscaled": "bad", "Finish": "todo"}
     assert "did not take" in card(page, ids["failed"]).inner_text()
     assert card(page, ids["finished"]).locator(".fs-pill", has_text="Artwork").count() == 1
     assert card(page, ids["waiting"]).locator(".fs-pill", has_text="Upscale and reduce size").count() == 1
+
+
+def test_only_the_current_step_pulses_and_never_jumps(page):
+    ids = seed(page.ctx_app)
+    open_page(page)
+    pulse = lambda: page.evaluate("() => [...document.querySelectorAll('.fs-step')].filter(e => getComputedStyle(e).animationName !== 'none').map(e => e.textContent).sort()")
+    assert pulse() == ["Saving", "Upscaling", "Waiting to upscale"]
+    # Nothing new: the cards are not drawn again, so the pulse goes on.
+    card(page, ids["waiting"]).evaluate("e => { e.same = true; }")
+    page.evaluate("window.FotoScale.refresh()")
+    page.wait_for_timeout(300)
+    assert card(page, ids["waiting"]).evaluate("e => e.same") is True
+    page.ctx_app.jobs.update(ids["waiting"], state="upscaled")
+    page.evaluate("window.FotoScale.refresh()")
+    page.wait_for_function("() => [...document.querySelectorAll('.fs-step')].some(e => e.textContent === 'Finishing')")
+    assert steps(page, ids["waiting"]) == {"Saved": "done", "Upscaled": "done", "Finishing": "now"}
+    page.evaluate("() => scrollTo(0, 0)")
+    page.screenshot(path=os.path.join(SHOTS, "steps.png"), animations="disabled")
+    page.ctx_app.settings.update({"paused": True})
+    page.evaluate("window.FotoScale.refresh()")
+    page.wait_for_function("() => document.querySelector('.fs-jobs').classList.contains('is-paused')")
+    assert pulse() == [], "nothing is going on while it is paused"
 
 
 def test_says_when_the_pc_is_needed(page):
