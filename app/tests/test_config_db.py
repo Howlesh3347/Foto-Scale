@@ -120,3 +120,19 @@ def test_jobs_from_before_gigapixel_go_on(data_dir):
     j.conn.commit(); j.close()
     j = Jobs(data_dir)
     assert (j.get(a)["mode"], j.get(a)["state"], j.get(b)["mode"]) == ("upscale_reduce", "waiting", "save")
+
+
+def test_the_queue_shows_everything_that_is_still_to_do(ctx):
+    done = [ctx.jobs.add(mode="save", filename="d%d" % i) for i in range(70)]
+    for j in done:
+        ctx.jobs.update(j, state="finished")
+    waiting = [ctx.jobs.add(mode="upscale", filename="w%d" % i) for i in range(124)]
+    for j in waiting:
+        ctx.jobs.update(j, state="waiting")
+    ctx.jobs.update(waiting[5], state="failed")
+    ctx.jobs.update(waiting[9], state="upscaling")
+    ids = [j["id"] for j in ctx.jobs.queue(60)]
+    assert ids[0] == waiting[9]
+    assert ids[1:123] == [w for i, w in enumerate(waiting) if i not in (5, 9)]      # the next one first
+    assert ids[123] == waiting[5]
+    assert ids[124:] == done[::-1][:60]
