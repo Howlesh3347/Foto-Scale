@@ -69,9 +69,10 @@
       <p class="fs-status" data-testid="pc-status"></p>
       <div class="fs-grid2">
         <label class="fs-label">Model<select class="fs-input" data-key="upscale_model" data-testid="model"></select></label>
-        <label class="fs-label">Scale<select class="fs-input" data-key="upscale_factor" data-number data-testid="factor"></select></label>
+        <label class="fs-label">Scale, at most<select class="fs-input" data-key="upscale_factor" data-number data-testid="factor"></select></label>
+        <label class="fs-label">Largest result, in megapixels<input class="fs-input" type="number" min="10" max="500" step="1" data-key="max_megapixels" data-number data-testid="megapixels"></label>
       </div>
-      <p class="fs-hint">Harrbor on your PC sends the pictures to Topaz Gigapixel's cloud render. Gigapixel keeps the model you used last there, so choose another one once in Gigapixel too. A picture whose longest side would pass 32,000 pixels gets the largest scale that fits.</p>
+      <p class="fs-hint">Harrbor on your PC sends the pictures to Topaz Gigapixel's cloud render. Gigapixel keeps the model you used last there, so choose another one once in Gigapixel too. Large pictures get the scale that brings them just below the largest result, such as 4.94x. No side gets longer than 32,000 pixels.</p>
     </div>
     <div class="fs-card">
       <h2>Reduced size</h2>

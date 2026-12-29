@@ -25,7 +25,7 @@ def gigapixel(ctx, tmp_path, fmt="PNG"):
     job = ctx.pipeline.pc_next()
     if job:
         with Image.open(os.path.join(ctx.pipeline.work, str(job["id"]), "original")) as im:
-            im = im.resize((im.width * job["factor"], im.height * job["factor"]))
+            im = im.resize((round(im.width * job["factor"]), round(im.height * job["factor"])))
             im.save(tmp_path / "result", fmt)
         ctx.pipeline.pc_result(job["id"], str(tmp_path / "result"))
     return job
@@ -300,8 +300,45 @@ def test_a_picture_too_large_for_six_gets_what_fits(ctx, tmp_path):
     a = add_file(ctx, picture(tmp_path / "wide.png", 6000, 40))
     b = add_file(ctx, picture(tmp_path / "huge.png", 16100, 40))
     ctx.pipeline.tick()
-    assert ctx.jobs.get(a)["factor"] == 4
-    assert ctx.jobs.get(b)["state"] == "failed" and "32000" in ctx.jobs.get(b)["error"]
+    assert (ctx.jobs.get(a)["factor"], ctx.jobs.get(b)["factor"]) == (5.33, 1.98)
+
+
+def test_results_stay_below_the_megapixels_you_chose(ctx, immich, tmp_path):
+    jid = add_file(ctx, picture(tmp_path / "a.png", 2000, 1500))
+    ctx.pipeline.tick()
+    assert ctx.jobs.get(jid)["factor"] == 5.77
+    # Changed while it waits, or left over from a version without the limit.
+    ctx.settings.update({"max_megapixels": 20})
+    ctx.jobs.update(jid, factor=6)
+    assert gigapixel(ctx, tmp_path)["factor"] == 2.58 and ctx.jobs.get(jid)["state"] == "upscaled"
+    ctx.pipeline.tick()
+    assert ctx.jobs.get(jid)["state"] == "finished"
+
+
+def test_a_picture_that_is_large_already(ctx, immich, tmp_path):
+    ctx.settings.update({"max_megapixels": 10})
+    a = add_file(ctx, picture(tmp_path / "a.png", 4000, 2400), album="alb-1", album_name="Artwork")
+    b = add_file(ctx, picture(tmp_path / "b.png", 4000, 2400), mode="upscale")
+    ctx.pipeline.tick()
+    ctx.pipeline.tick()
+    assert ctx.pipeline.pc_next() is None
+    j = ctx.jobs.get(a)
+    assert j["state"] == "finished" and "Already 10 MP, so only its size is reduced" in [e["text"] for e in ctx.jobs.events(a)], j
+    assert ctx.jobs.get(b)["state"] == "failed" and "Already 10 MP" in ctx.jobs.get(b)["error"]
+
+
+@pytest.mark.parametrize("w,h,ok", [(800, 600, True), (600, 800, True), (2400, 1800, True), (400, 300, False), (2440, 1830, False), (800, 800, False)])
+def test_a_smaller_step_is_fine_but_only_of_the_same_picture(ctx, tmp_path, w, h, ok):
+    jid = add_file(ctx, picture(tmp_path / "a.png", 400, 300))
+    ctx.pipeline.tick()
+    ctx.pipeline.pc_next()
+    picture(tmp_path / "r.png", w, h)
+    if ok:
+        ctx.pipeline.pc_result(jid, str(tmp_path / "r.png"))
+        assert ctx.jobs.get(jid)["state"] == "upscaled"
+    else:
+        with pytest.raises(ValueError):
+            ctx.pipeline.pc_result(jid, str(tmp_path / "r.png"))
 
 
 def test_the_pc_gets_them_in_order_and_can_give_back(ctx, tmp_path):
@@ -322,7 +359,7 @@ def test_a_wrong_result_is_not_taken(ctx, tmp_path):
     ctx.pipeline.tick()
     ctx.pipeline.pc_next()
     with pytest.raises(ValueError):
-        ctx.pipeline.pc_result(jid, picture(tmp_path / "other.png", 800, 400))
+        ctx.pipeline.pc_result(jid, picture(tmp_path / "other.png", 800, 500))
     assert ctx.jobs.get(jid)["state"] == "upscaling"
     ctx.pipeline.pc_result(jid, picture(tmp_path / "turned.png", 600, 1200))                     # a phone photo, upright
     assert ctx.jobs.get(jid)["state"] == "upscaled"

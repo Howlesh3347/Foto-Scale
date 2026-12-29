@@ -1,6 +1,7 @@
 """Measuring, shrinking and optimising pictures."""
 
 import re
+import math
 import os
 import shutil
 import subprocess
@@ -10,6 +11,8 @@ from PIL import Image, ImageCms
 Image.MAX_IMAGE_PIXELS = None
 WEBP_MAX_SIDE = 16383                     # WebP can't store a side longer than this
 
+# Below this an upscale is not worth a cloud render.
+WORTH_IT = 1.1
 
 
 def probe(path):
@@ -73,10 +76,15 @@ def taken_date(path):
     return "%s-%s-%sT%s:%s:%s.000%s" % (m.group(1), m.group(2), m.group(3), m.group(4), m.group(5), m.group(6), tz)
 
 
-def factor_for(w, h, wanted, longest):
-    """The scale you chose, or the largest one below it that stays within Gigapixel's longest side. None if even 2x
-    does not fit."""
-    return next((f for f in (6, 4, 2) if f <= wanted and max(w, h) * f <= longest), None)
+def factor_for(w, h, wanted, longest, megapixels):
+    """The largest scale up to the one you chose whose result stays within both limits, in hundredths, as Gigapixel
+    takes it. None if the picture would hardly grow."""
+    most = min(wanted, longest / max(w, h), math.sqrt(megapixels * 1e6 / (w * h)))
+    f = math.floor(most * 100 + 1e-9) / 100
+    # Gigapixel rounds each side.
+    while f >= WORTH_IT and round(w * f) * round(h * f) > megapixels * 1e6:
+        f = round(f - 0.01, 2)
+    return f if f >= WORTH_IT else None
 
 
 def _rgb_or_rgba(im):
