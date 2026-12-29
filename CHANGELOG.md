@@ -2,6 +2,10 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.5.4 — 2026-12-29 — The whole queue
+- The queue shows every picture that is still to do, not only the newest 60 pictures. What is worked on comes first, then
+  the rest in the order it is done, then what failed and the last 60 finished ones.
+
 ## 0.5.3 — 2026-12-29 — Up to 100 megapixels
 - An upscaled picture gets as close to 100 MP as Gigapixel's scale allows, such as 4.94x, and never more. Gigapixel does
   not render much larger ones in the cloud. The limit is in Settings, and also counts for what already waits.

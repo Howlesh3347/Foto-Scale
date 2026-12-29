@@ -214,7 +214,7 @@ def create_app(ctx):
         s = ctx.settings.public()
         return JSONResponse({
             "version": VERSION, "counts": ctx.jobs.counts(), "states": STATES, "active": ACTIVE,
-            "jobs": [dict(to_json(j), thumb=has_thumb(j)) for j in ctx.jobs.list(int(request.query_params.get("limit", 60)))],
+            "jobs": [dict(to_json(j), thumb=has_thumb(j)) for j in ctx.jobs.queue(int(request.query_params.get("limit", 60)))],
             "pc": {"seen": ctx.pipeline.pc_seen, "problem": ctx.pipeline.pc_problem}, "paused": s["paused"],
             "immich_ready": bool(ctx.settings.get("immich_key")),
         })

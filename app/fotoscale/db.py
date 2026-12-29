@@ -86,6 +86,16 @@ class Jobs:
         with self.lock:
             return [dict(r) for r in self.conn.execute(q, args + [limit])]
 
+    def queue(self, finished=60):
+        """What is still to do, in the order it is done, then what failed, then the last finished ones."""
+        order = ["upscaling", "upscaled", "queued", "waiting"]
+        with self.lock:
+            todo = [dict(r) for r in self.conn.execute(
+                "SELECT * FROM jobs WHERE state IN (?,?,?,?) ORDER BY id", order)]
+            failed = [dict(r) for r in self.conn.execute("SELECT * FROM jobs WHERE state='failed' ORDER BY id DESC")]
+        todo.sort(key=lambda j: order.index(j["state"]))
+        return todo + failed + self.list(finished, ["finished"])
+
     def ready(self, state, now=None):
         """Jobs in `state` whose retry wait is over, oldest first."""
         with self.lock:
