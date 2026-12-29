@@ -106,6 +106,15 @@ def test_taken_date_missing_or_nonsense(tmp_path):
 
 
 @pytest.mark.parametrize("w,h,wanted,got", [
-    (1000, 800, 6, 6), (5333, 3000, 6, 6), (5400, 3000, 6, 4), (3000, 9000, 6, 2), (17000, 10, 6, None), (1000, 800, 2, 2)])
+    (565, 800, 6, 6), (1000, 800, 2, 2), (2560, 1600, 6, 4.94), (3312, 4368, 6, 2.62), (1680, 1260, 6, 6), (6000, 40, 6, 5.33),
+    (9000, 9000, 6, 1.11), (9200, 9200, 6, None), (12000, 10000, 6, None), (30000, 10, 6, None)])
 def test_the_largest_scale_that_fits(w, h, wanted, got):
-    assert imaging.factor_for(w, h, wanted, 32000) == got
+    assert imaging.factor_for(w, h, wanted, 32000, 100) == got
+
+
+def test_the_result_is_just_below_the_limit():
+    for w in range(1700, 9000, 137):
+        for h in (w, w * 2 // 3, w // 2 + 1):
+            f = imaging.factor_for(w, h, 6, 32000, 100)
+            mp = lambda x: round(w * x) * round(h * x) / 1e6
+            assert mp(f) <= 100 and (f == 6 or mp(f + 0.0101) > 99.99), (w, h, f, mp(f))

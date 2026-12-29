@@ -2,6 +2,11 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.5.3 — 2026-12-29 — Up to 100 megapixels
+- An upscaled picture gets as close to 100 MP as Gigapixel's scale allows, such as 4.94x, and never more. Gigapixel does
+  not render much larger ones in the cloud. The limit is in Settings, and also counts for what already waits.
+- A picture that is that large already is only reduced in size.
+
 ## 0.5.2 — 2026-12-29 — Steps that say what is true
 - In the queue a step is grey while it is still to do, pulses while it is being done or next in line ("Waiting to
   upscale", "Upscaling"), and turns green once it is done.

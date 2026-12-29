@@ -254,11 +254,13 @@ def test_settings_show_and_save(page):
     assert page.get_by_test_id("webp-q").input_value() == "90"
     assert page.get_by_test_id("immich-key").input_value().startswith("•")
     page.get_by_test_id("factor").select_option("4")
+    assert page.get_by_test_id("megapixels").input_value() == "100"
+    page.get_by_test_id("megapixels").fill("80")
     page.get_by_test_id("webp-q").fill("85")
     page.get_by_test_id("save").click()
     page.wait_for_function("() => document.querySelector('[data-testid=save-msg]').textContent === 'Saved.'")
     s = page.ctx_app.settings.get()
-    assert s["upscale_factor"] == 4 and s["webp_quality"] == 85 and s["immich_key"] == "test-immich-key"
+    assert (s["upscale_factor"], s["max_megapixels"]) == (4, 80) and s["webp_quality"] == 85 and s["immich_key"] == "test-immich-key"
 
 
 def test_sharing_from_the_phone_is_set_here(page):

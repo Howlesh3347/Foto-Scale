@@ -28,7 +28,8 @@ DEFAULTS = {
     "immich_key": "",
     "capture_token": "",                    # filled in on first start
     "upscale_model": "Wonder 4",
-    "upscale_factor": 6,
+    "upscale_factor": 6,                    # at most; less where max_megapixels asks for it
+    "max_megapixels": 100,
     "output_format": "webp",
     "webp_quality": 90,
     "jpegli_distance": 1.2,
@@ -98,6 +99,8 @@ def validate(new, current):
             v = _num(v, 2, 6, "Scale", int)
             if v not in FACTORS:
                 raise SettingsError("Scale must be 2, 4 or 6")
+        elif k == "max_megapixels":
+            v = _num(v, 10, 500, "Largest result", int)
         elif k == "webp_quality":
             v = _num(v, 50, 100, "WebP quality", int)
         elif k == "jpegli_distance":

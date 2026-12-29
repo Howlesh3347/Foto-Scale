@@ -277,10 +277,31 @@ class Pipeline:
         if self.settings.get("paused"):
             return None
         for job in self.jobs.ready("waiting"):
+            # Worked out now, so a changed setting also counts for what already waits.
+            factor = self.scale_of(job)
+            if not factor:
+                self.already_large(job)
+                continue
+            self.jobs.update(job["id"], factor=factor)
             self.jobs.update(job["id"], state="upscaling", note="On your PC")
             self.jobs.event(job["id"], "Taken by your PC")
             return self.pc_job(self.jobs.get(job["id"]))
         return None
+
+    def scale_of(self, job):
+        s = self.settings.get()
+        return imaging.factor_for(job["width"], job["height"], s["upscale_factor"], LONGEST_SIDE, s["max_megapixels"])
+
+    def already_large(self, job):
+        """Nothing for Gigapixel to do. With "reduce size" the rest is still done."""
+        size = "%.0f MP" % (job["width"] * job["height"] / 1e6)
+        if job["mode"] != "upscale_reduce":
+            return self.fail(self.jobs.get(job["id"]), "Already %s, too large to upscale within your limit" % size, permanent=True)
+        d = self.dir_for(job)
+        shutil.copyfile(os.path.join(d, "original"), os.path.join(d, "upscaled"))
+        self.jobs.update(job["id"], mode="reduce", state="upscaled", factor=None, note="", error="", attempts=0)
+        self.jobs.event(job["id"], "Already %s, so only its size is reduced" % size)
+        self.wake.set()
 
     def pc_job(self, job):
         s = self.settings.get()
@@ -291,10 +312,12 @@ class Pipeline:
         """Gigapixel's finished picture is at `path`."""
         job = self.jobs.get(jid)
         info = imaging.probe(path)
-        want = (job["width"] * job["factor"], job["height"] * job["factor"])
-        # A phone's photo may come back turned upright.
-        if any(abs(a - b) > job["factor"] for a, b in zip(sorted(want), sorted((info["w"], info["h"])))):
-            raise ValueError("expected %dx%d, got %dx%d" % (want + (info["w"], info["h"])))
+        # The same picture, larger, and not more than asked for: the PC may have to take a smaller step. A phone's photo
+        # may come back turned upright.
+        (short, long), (s, l) = sorted((job["width"], job["height"])), sorted((info["w"], info["h"]))
+        by = l / long
+        if not 1 < by <= job["factor"] + 0.02 + 2 / long or abs(s - short * by) > 2 + by:
+            raise ValueError("expected %dx%d times %s, got %dx%d" % (job["width"], job["height"], job["factor"], info["w"], info["h"]))
         os.replace(path, os.path.join(self.dir_for(job), "upscaled"))
         self.jobs.update(jid, state="upscaled", note="", error="", attempts=0)
         self.jobs.event(jid, "Upscaled to %dx%d" % (info["w"], info["h"]))
@@ -346,9 +369,9 @@ class Pipeline:
             shutil.copyfile(src, os.path.join(d, "upscaled"))
             self.jobs.update(job["id"], state="upscaled", error="", attempts=0)
         else:
-            factor = imaging.factor_for(info["w"], info["h"], self.settings.get("upscale_factor"), LONGEST_SIDE)
+            factor = self.scale_of(self.jobs.get(job["id"]))
             if not factor:
-                return self.fail(self.jobs.get(job["id"]), "Too large to upscale: the result may be %d pixels wide or high at most" % LONGEST_SIDE, permanent=True)
+                return self.already_large(self.jobs.get(job["id"]))
             self.set_tag(im, job, aid, "waiting")
             self.jobs.update(job["id"], state="waiting", factor=factor, error="", attempts=0)
 
