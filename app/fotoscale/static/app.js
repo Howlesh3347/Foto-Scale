@@ -6,9 +6,15 @@
   var T = function (id) { return $('[data-testid="' + id + '"]'); };
   var S = { settings: null, status: null, albums: [], tokenShown: false, timer: null, thumbFailed: {} };
 
-  // The steps of each choice, and which are done in each state.
-  var STEPS = { save: ["Saved"], upscale: ["Saved", "Upscaled", "Finished"], upscale_reduce: ["Saved", "Upscaled", "Finished"], reduce: ["Read", "Finished"] };
-  var DONE = { queued: 0, waiting: 1, upscaling: 1, upscaled: 2, finished: 3 };
+  // The steps of each choice. Each step says what is true now: still to do (grey), at it or next in line (pulsing), done.
+  var STEP = {
+    save: { todo: "Save", now: "Saving", done: "Saved", bad: "Not saved" },
+    read: { todo: "Read", now: "Reading", done: "Read", bad: "Not read" },
+    upscale: { todo: "Upscale", wait: "Waiting to upscale", now: "Upscaling", done: "Upscaled", bad: "Not upscaled" },
+    finish: { todo: "Finish", now: "Finishing", done: "Finished", bad: "Not finished" }
+  };
+  var STEPS = { save: ["save"], upscale: ["save", "upscale", "finish"], upscale_reduce: ["save", "upscale", "finish"], reduce: ["read", "finish"] };
+  var AT = { queued: "save", waiting: "upscale", upscaling: "upscale", upscaled: "finish" };
   var MODE = { save: "Save", upscale: "Upscale", upscale_reduce: "Upscale and reduce size", reduce: "Reduce size" };
   var COUNTS = [["waiting", "Waiting"], ["upscaling", "In Gigapixel"], ["working", "In progress"], ["finished", "Finished"], ["failed", "Failed"]];
 
@@ -49,10 +55,11 @@
   // -- queue
   function jobCard(j) {
     var names = STEPS[j.mode] || STEPS.save, failed = j.state === "failed";
-    // a failed job stopped at its first step (never read), at Gigapixel, or while saving
-    var done = failed ? (!j.width ? 0 : 1) : j.state === "finished" ? names.length : Math.min(DONE[j.state], names.length - 1);
+    // a failed job stopped at its first step (never read), at Gigapixel, or while finishing
+    var at = failed ? (!j.width ? 0 : 1) : j.state === "finished" ? names.length : Math.max(0, names.indexOf(AT[j.state]));
     var steps = names.map(function (n, i) {
-      return el("span", { class: "fs-step" + (i < done ? " is-done" : i === done ? (failed ? " is-bad" : " is-now") : ""), text: n });
+      var is = i < at ? "done" : i > at ? "todo" : failed ? "bad" : "now";
+      return el("span", { class: "fs-step is-" + is, "data-step": n, text: is === "now" && j.state === "waiting" ? STEP[n].wait : STEP[n][is] });
     });
     var note = j.state === "failed" ? (j.error || "Failed") : (j.error ? "Retrying: " + j.error : (j.note || ""));
     var actions = el("div", { class: "fs-job-actions" }, [
@@ -96,8 +103,16 @@
     var vals = { waiting: c.waiting || 0, working: working, upscaling: c.upscaling || 0, finished: c.finished || 0, failed: c.failed || 0 };
     var counts = T("counts"); counts.textContent = "";
     COUNTS.forEach(function (k) { counts.appendChild(el("div", { class: "fs-count", "data-count": k[0] }, [el("b", { text: String(vals[k[0]]) }), el("span", { text: k[1] })])); });
-    var list = T("jobs"); list.textContent = "";
-    st.jobs.forEach(function (j) { list.appendChild(jobCard(j)); });
+    // Drawn again only when something changed. All pulse together, also the ones drawn later.
+    var list = T("jobs"), again = Object.keys(S.thumbFailed).filter(function (id) { return S.thumbFailed[id] < Date.now() - 60000; });
+    var now = JSON.stringify([st.jobs, again]);          // a preview that failed is tried again after a minute
+    if (now !== S.drawn) {
+      S.drawn = now;
+      list.textContent = "";
+      list.style.setProperty("--fs-beat", -(Date.now() % 1800) + "ms");
+      st.jobs.forEach(function (j) { list.appendChild(jobCard(j)); });
+    }
+    list.classList.toggle("is-paused", !!st.paused);
     T("empty").hidden = st.jobs.length > 0;
     T("pause").textContent = st.paused ? "Resume" : "Pause";
     var b = T("banner"), problems = [];

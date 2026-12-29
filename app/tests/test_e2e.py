@@ -25,7 +25,7 @@ def test_capture_to_finished(app_server, immich, tmp_path):
         jid = requests.post(url + "/api/ext/capture", headers=h, data={"mode": "process", "album": "alb-1"},
                             files={"file": ("Ninja.png", f, "image/png")}).json()["job"]
     wait(ctx, jid, "waiting")
-    assert requests.get(url + "/api/pc").json() == {"waiting": 1, "paused": False, "taken": []}
+    assert requests.get(url + "/api/pc").json() == {"waiting": 1, "paused": False, "taken": [], "problem": ""}
     assert requests.get(url + "/api/pc/jobs/%d/picture" % jid).status_code == 404            # not taken yet
     job = requests.post(url + "/api/pc/next").json()["job"]
     assert (job["id"], job["factor"], job["model"]) == (jid, 6, "Wonder 4")

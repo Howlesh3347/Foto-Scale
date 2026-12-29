@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Foto Scale",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Right-click a picture to send it to Foto Scale on your server: into Immich as it is, or upscaled with Gigapixel.",
   "icons": {
     "16": "icons/16.png",
