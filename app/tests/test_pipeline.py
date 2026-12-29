@@ -203,6 +203,60 @@ def test_delete_original_never_takes_the_only_picture(ctx, immich, tmp_path):
     assert j["orig_asset"] not in immich.trash
 
 
+def album_tags(immich):
+    return sorted(v[len(ROOT):] for v in immich.tags.values() if v.count("/") > 1)
+
+
+def look(ctx):
+    ctx.pipeline.orders_at = ctx.pipeline.albums_at = 0
+    ctx.pipeline.tick()
+
+
+def test_every_album_has_its_tag_by_itself(ctx, immich, tmp_path):
+    look(ctx)
+    all_ = "Upscale and reduce size/"
+    assert album_tags(immich) == [all_ + "Artwork", all_ + "Wallpapers"]
+    im = ctx.pipeline.immich()
+    new = im.add_album("A Scene to Remember")
+    look(ctx)
+    assert all_ + "A Scene to Remember" in album_tags(immich)
+    # Renamed: the tag follows, and the old name makes no new album.
+    immich.albums[new["id"]]["albumName"] = "Scenes"
+    aid = order(ctx, immich, "a.png", all_ + "A Scene to Remember", tmp_path)
+    ctx.pipeline.tick()
+    assert len(immich.albums) == 3 and ctx.jobs.work_on(aid)["album_id"] == new["id"]
+    look(ctx)
+    assert album_tags(immich) == [all_ + "Artwork", all_ + "Scenes", all_ + "Wallpapers"]
+    # Deleted: so is the tag.
+    del immich.albums[new["id"]]
+    look(ctx)
+    assert album_tags(immich) == [all_ + "Artwork", all_ + "Wallpapers"] and len(immich.albums) == 2
+
+
+def test_albums_of_the_same_name_share_a_tag(ctx, immich):
+    im = ctx.pipeline.immich()
+    second = im.add_album("Artwork")
+    look(ctx)
+    del immich.albums[second["id"]]
+    look(ctx)
+    assert "Upscale and reduce size/Artwork" in album_tags(immich)
+
+
+def test_tags_cleared_in_immich_come_back_and_your_own_stay(ctx, immich):
+    ctx.pipeline.immich().tag_id(ROOT + "Upscale/Not yet an album")
+    look(ctx)
+    for t in [k for k, v in immich.tags.items() if v.endswith("/Artwork")]:
+        del immich.tags[t], immich.tagged[t]
+    look(ctx)
+    assert {"Upscale and reduce size/Artwork", "Upscale/Not yet an album"} <= set(album_tags(immich))
+
+
+def test_no_tags_by_themselves_when_turned_off(ctx, immich):
+    ctx.settings.update({"auto_tags": False})
+    look(ctx)
+    assert album_tags(immich) == []
+
+
 def test_looking_at_tags_asks_immich_little(ctx, immich, tmp_path):
     for i in range(20):
         ctx.pipeline.immich().tag_id(ROOT + "Upscale/Album %d" % i)

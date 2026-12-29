@@ -151,3 +151,21 @@ def test_album_tags_are_made_and_removed_in_immich(app_server, immich):
     assert requests.post(url, json={"mode": "save", "album": "alb-1"}).status_code == 400
     immich.fail_next["/api/tags"] = 500
     assert requests.get(url).status_code == 502
+
+
+def test_a_removed_album_tag_stays_away_until_added_again(app_server, immich):
+    url, p = app_server.url + "/api/album-tags", app_server.ctx.pipeline
+
+    def tags():
+        p.orders_at = p.albums_at = 0
+        p.take_orders()
+        return requests.get(url).json()["tags"]
+    first = tags()
+    assert [t["album"] for t in first] == ["Artwork", "Wallpapers"]
+    requests.delete(url + "/" + first[0]["id"])
+    assert [t["album"] for t in tags()] == ["Wallpapers"]
+    requests.post(url, json={"mode": "upscale_reduce", "album": "alb-1"})
+    requests.post(url, json={"mode": "upscale", "album": "alb-1"})
+    immich.albums["alb-1"]["albumName"] = "Drawings"
+    assert sorted((t["mode"], t["album"]) for t in tags()) == [
+        ("upscale", "Drawings"), ("upscale_reduce", "Drawings"), ("upscale_reduce", "Wallpapers")]

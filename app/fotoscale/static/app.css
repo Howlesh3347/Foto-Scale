@@ -110,8 +110,9 @@ a.fs-btn { text-decoration: none; display: inline-flex; align-items: center; }
 /* 0.5.0: tags that name an album */
 .fs-grid2[hidden] { display: none; }
 .fs-sub { margin: 20px 0 6px; font-size: 13.5px; font-weight: 600; }
-.fs-list:not(:empty) { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.fs-list:not(:empty) { border: 1px solid var(--line); border-radius: 12px; overflow: auto; max-height: 340px; }
 .fs-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; }
 .fs-item + .fs-item { border-top: 1px solid var(--line); }
 .fs-item-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .fs-addrow .fs-input { flex: 1 0 100%; } .fs-addrow .fs-btn { margin-left: auto; } }
+.fs-check-top { margin: 0 0 6px; } .fs-check input { flex: none; }

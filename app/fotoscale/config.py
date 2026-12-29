@@ -35,6 +35,7 @@ DEFAULTS = {
     "tag_root": "Foto Scale",
     "from_immich": True,                    # tags in Immich start work (see orders in pipeline.py)
     "stack_original": True,
+    "auto_tags": True,                      # every album has its tag (AUTO_MODE), kept in step with the albums
     "leave_album": True,                    # with an album tag: out of the album Foto Scale once saved it into
     # Harrbor's share sheet on the phone
     "share_ask": False,                     # show the choices each time instead of sending at once
@@ -48,6 +49,7 @@ OLD_TAGS = ["Downloaded", "Downscaled", "Upscaled"]            # from before 0.4
 # Giving a picture one of these tags in Immich, on the web or in the phone app, starts the work.
 # A tag below one of them, named after an album, also puts the result there: "Foto Scale/Upscale/Wallpapers".
 ORDERS = {"Upscale": "upscale", "Upscale and reduce size": "upscale_reduce", "Reduce size": "reduce"}
+AUTO_MODE = "upscale_reduce"
 # The original goes to Immich's trash once there is a finished picture.
 DROP = "Delete original"
 
@@ -100,7 +102,7 @@ def validate(new, current):
             v = _num(v, 50, 100, "WebP quality", int)
         elif k == "jpegli_distance":
             v = _num(v, 0.5, 3.0, "jpegli strength")
-        elif k in ("stack_original", "paused", "from_immich", "leave_album", "share_ask"):
+        elif k in ("stack_original", "paused", "from_immich", "leave_album", "share_ask", "auto_tags"):
             v = bool(v)
         elif k == "share_mode":
             if v not in SHARE:

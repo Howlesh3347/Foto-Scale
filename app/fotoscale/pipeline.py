@@ -21,10 +21,11 @@ import urllib.parse
 import urllib.request
 
 from . import imaging
-from .config import DROP, LONGEST_SIDE, OLD_TAGS, ORDERS, TAGS, album_label
+from .config import AUTO_MODE, DROP, LONGEST_SIDE, OLD_TAGS, ORDERS, TAGS, album_label
 from .immich import Immich, ImmichError
 
 ORDERS_EVERY = 10                            # seconds between looks at Immich's tags
+ALBUMS_EVERY = 30                            # seconds between looks at its albums
 RETRY_WAIT = [30, 120, 600]              # seconds before the 2nd, 3rd and 4th try
 SAFE = re.compile(r"[^\w.\- ()\[\]]+", re.U)
 
@@ -93,6 +94,7 @@ class Pipeline:
         os.makedirs(self.thumbs, exist_ok=True)
         self.immich_factory = immich_factory or (lambda s: Immich(s["immich_url"], s["immich_key"]))
         self.orders_at = 0.0
+        self.albums_at = 0.0
         self.tidied = False
         self.pc_seen = 0.0                   # when Harrbor on the PC last asked for work
         self.pc_problem = ""
@@ -173,6 +175,9 @@ class Pipeline:
             taken = sum(self.take_order(im, tags, "%s/%s" % (s["tag_root"], label), mode)
                         for label, mode in ORDERS.items())
             self.drop_asked(im, "%s/%s" % (s["tag_root"], DROP))
+            if s["auto_tags"] and now - self.albums_at >= ALBUMS_EVERY:
+                self.match_albums(im, tags, s["tag_root"])
+                self.albums_at = now
         except ImmichError:
             return 0                         # not reachable right now; the tags are still there next time
         return taken
@@ -186,7 +191,7 @@ class Pipeline:
         for full in sorted(t for t in tags if t.startswith(name + "/")):
             here = [a["id"] for a in im.tagged(full) if a["id"] in found]
             if here:
-                album = self.album_named(im, full[len(name) + 1:])
+                album = self.album_named(im, full[len(name) + 1:], mode)
                 for aid in here:
                     targets.setdefault(aid, []).append((full, album))
         taken = 0
@@ -205,11 +210,43 @@ class Pipeline:
             taken += 1
         return taken
 
-    @staticmethod
-    def album_named(im, label):
+    def album_named(self, im, label, mode):
         """The album a tag is named after, made when there is none."""
-        same = [a for a in im.albums() if album_label(a["name"]).casefold() == label.strip().casefold()]
-        return same[0] if same else im.add_album(label.strip())
+        label, albums = label.strip(), im.albums()
+        same = [a for a in albums if album_label(a["name"]).casefold() == label.casefold()]
+        if not same:                         # renamed a moment ago: still the same album
+            ids = {t["album"] for t in self.jobs.album_tags() if t["mode"] == mode and t["label"] == label}
+            same = [a for a in albums if a["id"] in ids]
+        return same[0] if same else im.add_album(label)
+
+    def match_albums(self, im, tags, root):
+        """A tag for every album; it follows when the album is renamed and goes when the album is deleted."""
+        labels = {v: k for k, v in ORDERS.items()}
+        full = lambda mode, label: "%s/%s/%s" % (root, labels[mode], label)
+        albums = {a["id"]: album_label(a["name"]) for a in im.albums() if album_label(a["name"])}
+        known = {(t["album"], t["mode"]): t for t in self.jobs.album_tags()}
+        want = {}                            # (album, mode) -> label
+        for key, t in known.items():
+            if key[0] in albums and not t["removed"]:
+                want[key] = albums[key[0]]
+        for album, label in albums.items():
+            if (album, AUTO_MODE) not in known:
+                want[(album, AUTO_MODE)] = label
+        used = {full(mode, label) for (_, mode), label in want.items()}
+        for (album, mode), label in want.items():
+            if full(mode, label) not in tags:
+                im.tag_id(full(mode, label))
+            if known.get((album, mode), {}).get("label") != label:
+                self.jobs.keep_album_tag(album, mode, label)
+        for key, t in known.items():
+            old = full(t["mode"], t["label"])
+            if not t["removed"] and old not in used and old in tags:
+                if im.tagged(old, 1):        # a picture got it just now: that goes first
+                    self.jobs.keep_album_tag(key[0], key[1], t["label"])
+                    continue
+                im.delete_tag(tags[old])
+            if key[0] not in albums:
+                self.jobs.forget_album_tag(*key)
 
     def drop_asked(self, im, name):
         """Pictures tagged "Delete original". The tag stays until there is a finished picture."""
