@@ -2,6 +2,14 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.5.0 — 2026-12-29 — Tags that lead to an album
+- A tag in Immich can name an album: "Foto Scale/Upscale and reduce size/Wallpapers" upscales and reduces the picture,
+  then puts it into Wallpapers with its original, and takes it out of the album it was saved in. Add such tags in
+  Settings or in Immich itself; an album that does not exist yet is made.
+- New tag "Delete original": moves the original to Immich's trash, only once the finished picture is there. Works
+  together with the other tags or afterwards.
+- Settings has what pressing Harrbor in the phone's share menu does: which work, which album, or ask each time.
+
 ## 0.4.2 — 2026-12-27 — Always cloud render
 - The Cloud render switch is gone: Harrbor on the PC always uses it.
 

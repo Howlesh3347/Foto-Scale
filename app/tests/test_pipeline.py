@@ -112,6 +112,107 @@ def test_a_tag_in_immich_starts_the_work(ctx, immich, tmp_path, tag, mode):
     assert immich.assets[jobs[0]["final_asset"]]["created"].startswith("2026-01-02T03:04:05")
 
 
+def processed(ctx, immich, tmp_path, name, *tags, album=None, w=400):
+    """A picture saved from the phone, tagged in Immich and seen through to the end. Returns the job."""
+    jid = add_file(ctx, photo(tmp_path / name, w, 300), "save", album, album and immich.albums[album]["albumName"])
+    ctx.pipeline.tick()
+    aid = ctx.jobs.get(jid)["orig_asset"]
+    for t in tags:
+        ctx.pipeline.immich().tag(ROOT + t, [aid])
+    ctx.pipeline.orders_at = 0
+    ctx.pipeline.tick()
+    ctx.pipeline.tick()
+    if gigapixel(ctx, tmp_path):
+        ctx.pipeline.tick()
+    return ctx.jobs.work_on(aid)
+
+
+@pytest.mark.parametrize("tag", ["Upscale and reduce size", "Upscale", "Reduce size"])
+def test_a_tag_named_after_an_album_moves_the_finished_pair_there(ctx, immich, tmp_path, tag):
+    j = processed(ctx, immich, tmp_path, "a.png", tag + "/wallpapers", album="alb-1")
+    assert j["state"] == "finished" and j["album_name"] == "Wallpapers", j
+    pair = {j["orig_asset"], j["final_asset"]}
+    assert immich.albums["alb-2"]["assets"] == pair and immich.stacks == [[j["final_asset"], j["orig_asset"]]]
+    assert immich.albums["alb-1"]["assets"] == set(), "out of the album it was saved in"
+    assert immich.tag_names(j["orig_asset"]) == [ROOT + "Finished"] and not immich.trash
+    assert "Moved from Artwork to Wallpapers" in [e["text"] for e in ctx.jobs.events(j["id"])]
+
+
+def test_only_the_album_it_was_saved_into_is_left(ctx, immich, tmp_path):
+    ctx.pipeline.immich().add_album("Family")
+    aid = order(ctx, immich, "a.png", "Reduce size/Wallpapers", tmp_path)
+    immich.albums["alb-3"]["assets"].add(aid)
+    ctx.pipeline.tick()
+    j = ctx.jobs.work_on(aid)
+    assert immich.albums["alb-3"]["assets"] == {aid} and immich.albums["alb-2"]["assets"] == {aid, j["final_asset"]}
+    ctx.settings.update({"leave_album": False})
+    j = processed(ctx, immich, tmp_path, "b.png", "Reduce size/Wallpapers", album="alb-1")
+    assert immich.albums["alb-1"]["assets"] == {j["orig_asset"]}
+
+
+def test_an_album_that_is_not_there_is_made_and_two_tags_mean_two_albums(ctx, immich, tmp_path):
+    immich.albums["alb-1"]["albumName"] = "Trees / Leaves"
+    j = processed(ctx, immich, tmp_path, "a.png", "Reduce size/A Scene to Remember", "Reduce size/Trees - Leaves")
+    pair = {j["orig_asset"], j["final_asset"]}
+    assert [(a["albumName"], a["assets"]) for a in immich.albums.values()] == [
+        ("Trees / Leaves", pair), ("Wallpapers", set()), ("A Scene to Remember", pair)]
+
+
+def test_already_small_still_goes_to_the_album_and_is_never_deleted(ctx, immich, tmp_path, monkeypatch):
+    monkeypatch.setattr(pl.imaging, "optimize", lambda big, out, *a: __import__("shutil").copyfile(big, out + ".webp"))
+    j = processed(ctx, immich, tmp_path, "a.png", "Reduce size/Wallpapers", "Delete original", album="alb-1")
+    assert j["final_asset"] is None and immich.albums["alb-2"]["assets"] == {j["orig_asset"]}
+    assert not immich.albums["alb-1"]["assets"] and not immich.trash
+    assert ROOT + "Delete original" not in immich.tag_names(j["orig_asset"])
+
+
+def test_delete_original_together_with_the_work(ctx, immich, tmp_path):
+    j = processed(ctx, immich, tmp_path, "a.png", "Upscale and reduce size/Wallpapers", "Delete original", album="alb-1")
+    assert immich.trash == {j["orig_asset"]} and immich.albums["alb-2"]["assets"] == {j["final_asset"]}
+    assert immich.stacks == []
+
+
+@pytest.mark.parametrize("which", ["orig_asset", "final_asset"])
+def test_delete_original_afterwards_on_either_of_the_pair(ctx, immich, tmp_path, which):
+    j = processed(ctx, immich, tmp_path, "a.png", "Reduce size")
+    ctx.pipeline.immich().tag(ROOT + "Delete original", [j[which]])
+    ctx.pipeline.orders_at = 0
+    ctx.pipeline.tick()
+    assert immich.trash == {j["orig_asset"]}
+    assert ROOT + "Delete original" not in immich.tag_names(j[which])
+
+
+def test_delete_original_never_takes_the_only_picture(ctx, immich, tmp_path):
+    # Not worked on yet: the tag waits.
+    aid = order(ctx, immich, "a.png", "Delete original", tmp_path)
+    ctx.pipeline.tick()
+    assert not immich.trash and ROOT + "Delete original" in immich.tag_names(aid)
+    # The finished picture was thrown away in Immich.
+    j = processed(ctx, immich, tmp_path, "b.png", "Reduce size", w=420)
+    immich.trash = {j["final_asset"]}
+    ctx.pipeline.immich().tag(ROOT + "Delete original", [j["orig_asset"]])
+    ctx.pipeline.orders_at = 0
+    ctx.pipeline.tick()
+    assert immich.trash == {j["final_asset"]}
+    # It never got through.
+    j = processed(ctx, immich, tmp_path, "c.png", "Upscale", w=440)
+    ctx.jobs.update(j["id"], state="failed", final_asset=None)
+    ctx.pipeline.immich().tag(ROOT + "Delete original", [j["orig_asset"]])
+    ctx.pipeline.orders_at = 0
+    ctx.pipeline.tick()
+    assert j["orig_asset"] not in immich.trash
+
+
+def test_looking_at_tags_asks_immich_little(ctx, immich, tmp_path):
+    for i in range(20):
+        ctx.pipeline.immich().tag_id(ROOT + "Upscale/Album %d" % i)
+    ctx.pipeline.tick()
+    immich.calls.clear()
+    ctx.pipeline.orders_at = 0
+    ctx.pipeline.tick()
+    assert len(immich.calls) == 5, immich.calls
+
+
 def test_tags_are_looked_at_calmly_and_only_when_wanted(ctx, immich, tmp_path):
     aid = order(ctx, immich, "a.png", "Upscale", tmp_path)
     assert ctx.pipeline.take_orders(now=100) == 1
@@ -135,10 +236,10 @@ def test_tags_from_before_are_cleared_away_once(ctx, immich, tmp_path):
     ctx.pipeline.tick()
     assert immich.tag_names(aid) == ["Foto Scale/Finished", "Mine/Downscaled"] and aid in immich.assets
     assert {"Foto Scale/Upscale", "Foto Scale/Reduce size"} <= set(immich.tags.values())
-    listed = immich.calls.count(("GET", "/api/tags"))
+    im.tag_id("Foto Scale/Downscaled")
     ctx.pipeline.orders_at = 0
     ctx.pipeline.tick()
-    assert immich.calls.count(("GET", "/api/tags")) == listed == 1
+    assert "Foto Scale/Downscaled" in immich.tags.values(), "looked for once, not every ten seconds"
 
 
 def test_a_picture_too_large_for_six_gets_what_fits(ctx, tmp_path):

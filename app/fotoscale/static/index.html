@@ -56,6 +56,15 @@
       <div class="fs-row"><button class="fs-btn" data-testid="immich-test">Test connection</button><span class="fs-msg" data-testid="immich-msg"></span></div>
     </div>
     <div class="fs-card">
+      <h2>Sharing from the phone</h2>
+      <label class="fs-check"><input type="checkbox" data-key="share_ask" data-testid="share-ask"> Ask each time what to do</label>
+      <div class="fs-grid2" data-testid="share-direct">
+        <label class="fs-label">Pressing Harrbor does<select class="fs-input" data-key="share_mode" data-testid="share-mode"></select></label>
+        <label class="fs-label">Album<select class="fs-input" data-key="share_album" data-testid="share-album"><option value="last">The one used last on the phone</option><option value="">Library (no album)</option></select></label>
+      </div>
+      <p class="fs-hint">Other files than pictures always ask for a folder.</p>
+    </div>
+    <div class="fs-card">
       <h2>Upscaling</h2>
       <p class="fs-status" data-testid="pc-status"></p>
       <div class="fs-grid2">
@@ -74,8 +83,18 @@
     <div class="fs-card">
       <h2>In Immich</h2>
       <label class="fs-check"><input type="checkbox" data-key="from_immich" data-testid="from-immich"> Start work from Immich</label>
-      <p class="fs-hint">Give a picture the tag <b>Upscale</b>, <b>Upscale and reduce size</b> or <b>Reduce size</b> (under your tag group) on the web or in the phone app.</p>
+      <p class="fs-hint">Give pictures the tag <b>Upscale</b>, <b>Upscale and reduce size</b> or <b>Reduce size</b> (under your tag group) on the web or in the phone app. <b>Delete original</b> moves the original to Immich's trash once the finished picture is there.</p>
       <label class="fs-check"><input type="checkbox" data-key="stack_original" data-testid="stack"> Stack the original under the finished picture</label>
+      <h3 class="fs-sub">Tags that lead to an album</h3>
+      <p class="fs-hint fs-hint-top">Pictures with such a tag go to that album when they are done, with their original. You can also make them in Immich: a tag below one of the three above, with the name of the album.</p>
+      <div class="fs-list" data-testid="album-tags"></div>
+      <div class="fs-row fs-addrow">
+        <select class="fs-input" data-testid="tag-mode" aria-label="What to do"></select>
+        <select class="fs-input" data-testid="tag-album" aria-label="Album"></select>
+        <button class="fs-btn" data-testid="tag-add">Add tag</button>
+      </div>
+      <p class="fs-msg" data-testid="tag-msg"></p>
+      <label class="fs-check"><input type="checkbox" data-key="leave_album" data-testid="leave-album"> Take them out of the album they were saved in</label>
       <label class="fs-label">Tag group<input class="fs-input" data-key="tag_root" data-testid="tag-root"></label>
     </div>
     <div class="fs-row fs-row-end"><span class="fs-msg" data-testid="save-msg"></span><button class="fs-btn fs-btn-gold" data-testid="save">Save</button></div>

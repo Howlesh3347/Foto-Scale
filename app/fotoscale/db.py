@@ -16,6 +16,8 @@ COLUMNS = {
     "next_try": "REAL DEFAULT 0", "orig_asset": "TEXT", "final_asset": "TEXT", "width": "INTEGER",
     "height": "INTEGER", "factor": "INTEGER", "in_immich": "INTEGER DEFAULT 0", "fmt": "TEXT", "alpha": "INTEGER DEFAULT 0", "taken": "TEXT", "created": "REAL",
     "updated": "REAL", "finished": "REAL", "model": "TEXT",
+    # more albums for the result (ids, comma between them), and whether the original goes to the trash
+    "more_albums": "TEXT", "drop_original": "INTEGER DEFAULT 0",
 }
 
 
@@ -92,6 +94,20 @@ class Jobs:
         with self.lock:
             return self.conn.execute("SELECT COUNT(*) FROM jobs WHERE orig_asset=? AND state IN (%s)"
                                      % ",".join("?" * len(ACTIVE)), [asset] + ACTIVE).fetchone()[0] > 0
+
+    def work_on(self, asset):
+        """The newest job, other than saving, that made something of this picture or made it itself."""
+        with self.lock:
+            r = self.conn.execute("SELECT * FROM jobs WHERE (orig_asset=? OR final_asset=?) AND mode!='save' "
+                                  "ORDER BY id DESC LIMIT 1", (asset, asset)).fetchone()
+        return dict(r) if r else None
+
+    def saved_into(self, asset):
+        """The album this picture was put into when it was saved: (id, name) or None."""
+        with self.lock:
+            r = self.conn.execute("SELECT album_id, album_name FROM jobs WHERE orig_asset=? AND in_immich=0 "
+                                  "AND album_id IS NOT NULL ORDER BY id DESC LIMIT 1", (asset,)).fetchone()
+        return (r[0], r[1]) if r else None
 
     def count(self, state):
         with self.lock:

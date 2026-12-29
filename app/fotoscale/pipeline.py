@@ -6,7 +6,8 @@ upscale(_reduce): queued -> waiting -> upscaling -> upscaled -> finished
 
 Upscaling happens in Topaz Gigapixel on your PC: Harrbor there takes what is "waiting" and brings the result back
 (pc_* below). Pictures come from outside, or from Immich itself: one tagged "Foto Scale/Upscale" there is taken up and
-loses that tag (take_orders). The finished file is stacked on top of the original.
+loses that tag (take_orders). "Foto Scale/Upscale/Wallpapers" also puts the result into that album, and
+"Foto Scale/Delete original" sends the original to the trash. Otherwise the finished file is stacked on top of it.
 """
 
 import datetime
@@ -20,7 +21,7 @@ import urllib.parse
 import urllib.request
 
 from . import imaging
-from .config import LONGEST_SIDE, OLD_TAGS, ORDERS, TAGS
+from .config import DROP, LONGEST_SIDE, OLD_TAGS, ORDERS, TAGS, album_label
 from .immich import Immich, ImmichError
 
 ORDERS_EVERY = 10                            # seconds between looks at Immich's tags
@@ -163,29 +164,74 @@ class Pipeline:
         if not s["from_immich"] or not s["immich_key"] or now - self.orders_at < ORDERS_EVERY:
             return 0
         self.orders_at = now
-        taken = 0
         im = self.immich()
-        if not self.tidied:
-            try:
+        try:
+            if not self.tidied:
                 im.drop_tags(["%s/%s" % (s["tag_root"], t) for t in OLD_TAGS])
                 self.tidied = True
-            except ImmichError:
-                pass
-        for label, mode in ORDERS.items():
-            name = "%s/%s" % (s["tag_root"], label)
-            try:
-                for a in im.tagged(name):
-                    # First the tag, so a picture is never taken up twice.
-                    im.untag(name, [a["id"]])
-                    if self.jobs.busy_with(a["id"]):
-                        continue
-                    jid = self.jobs.add(mode=mode, filename=safe_name(a["name"]), orig_asset=a["id"], in_immich=1,
-                                        taken=a["taken"])
-                    self.jobs.event(jid, "Asked for in Immich")
-                    taken += 1
-            except ImmichError:
-                return taken                 # not reachable right now; the tags are still there next time
+            tags = im.all_tags()             # once, so nobody has to wait for the tags to be looked up one by one
+            taken = sum(self.take_order(im, tags, "%s/%s" % (s["tag_root"], label), mode)
+                        for label, mode in ORDERS.items())
+            self.drop_asked(im, "%s/%s" % (s["tag_root"], DROP))
+        except ImmichError:
+            return 0                         # not reachable right now; the tags are still there next time
         return taken
+
+    def take_order(self, im, tags, name, mode):
+        """One kind of work: the pictures with its tag, or with a tag below it that names an album."""
+        found = {a["id"]: a for a in im.tagged(name)}
+        if not found:
+            return 0
+        targets = {}                         # picture -> albums
+        for full in sorted(t for t in tags if t.startswith(name + "/")):
+            here = [a["id"] for a in im.tagged(full) if a["id"] in found]
+            if here:
+                album = self.album_named(im, full[len(name) + 1:])
+                for aid in here:
+                    targets.setdefault(aid, []).append((full, album))
+        taken = 0
+        for aid, a in found.items():
+            # First the tags, so a picture is never taken up twice.
+            for full in [t for t, _ in targets.get(aid, [])] + [name]:
+                im.untag(full, [aid])
+            if self.jobs.busy_with(aid):
+                continue
+            albums = [album for _, album in targets.get(aid, [])]
+            jid = self.jobs.add(mode=mode, filename=safe_name(a["name"]), orig_asset=aid, in_immich=1, taken=a["taken"],
+                                album_id=albums[0]["id"] if albums else None,
+                                album_name=albums[0]["name"] if albums else "",
+                                more_albums=",".join(x["id"] for x in albums[1:]))
+            self.jobs.event(jid, "Asked for in Immich" + (", for " + ", ".join(x["name"] for x in albums) if albums else ""))
+            taken += 1
+        return taken
+
+    @staticmethod
+    def album_named(im, label):
+        """The album a tag is named after, made when there is none."""
+        same = [a for a in im.albums() if album_label(a["name"]).casefold() == label.strip().casefold()]
+        return same[0] if same else im.add_album(label.strip())
+
+    def drop_asked(self, im, name):
+        """Pictures tagged "Delete original". The tag stays until there is a finished picture."""
+        for a in im.tagged(name, 500):
+            job = self.jobs.work_on(a["id"])
+            if not job or job["state"] == "failed":
+                continue
+            if job["state"] != "finished":
+                self.jobs.update(job["id"], drop_original=1)
+            elif job["final_asset"] and not self.drop_original(im, job):
+                continue
+            im.untag(name, [a["id"]])
+
+    def drop_original(self, im, job):
+        """The original to the trash, only when the finished picture is really in Immich."""
+        orig, final = job["orig_asset"], job["final_asset"]
+        if not orig or orig == final or not im.is_there(final):
+            return False
+        if im.is_there(orig):
+            im.trash([orig])
+            self.jobs.event(job["id"], "Original moved to Immich's trash")
+        return True
 
     # -- the PC with Gigapixel
     def pc_next(self):
@@ -288,13 +334,14 @@ class Pipeline:
                 self.jobs.update(job["id"], state="finished", note="Already small, nothing changed", error="",
                                  finished=time.time(), attempts=0)
                 self.jobs.event(job["id"], "A reduced file would not be smaller")
+                self.place(im, s, job, [job["orig_asset"]])
                 return self.cleanup(job)
             self.jobs.event(job["id"], "Reduced from %.1f to %.1f MB" % (before / 1e6, after / 1e6))
         up = im.upload(out, "fotoscale-%d-final" % job["id"], job.get("taken") or now_iso(),
                        filename=os.path.basename(out))
         fid = up["id"]
         if job.get("album_id"):
-            im.add_to_album(job["album_id"], [fid])
+            self.place(im, s, job, [fid])
         else:
             try:
                 im.copy_albums(job["orig_asset"], fid)
@@ -306,7 +353,10 @@ class Pipeline:
                 im.untag("%s/%s" % (s["tag_root"], TAGS["waiting"]), [job["orig_asset"]])
             except ImmichError:
                 pass
-        if s["stack_original"] and fid != job["orig_asset"]:
+        self.jobs.update(job["id"], final_asset=fid)
+        if job["drop_original"] and self.drop_original(im, self.jobs.get(job["id"])):
+            pass
+        elif s["stack_original"] and fid != job["orig_asset"]:
             try:
                 im.stack([fid, job["orig_asset"]])
             except ImmichError as e:
@@ -314,6 +364,25 @@ class Pipeline:
         self.jobs.update(job["id"], final_asset=fid, state="finished", finished=time.time(), error="", attempts=0)
         self.jobs.event(job["id"], "Finished: %s (%.1f MB)" % (os.path.basename(out), os.path.getsize(out) / 1e6))
         self.cleanup(job)
+
+    def place(self, im, s, job, ids):
+        """Into the albums asked for. A picture that came from Immich moves there with its original, out of the album
+        it was once saved into; its other albums stay as they are."""
+        if not job.get("album_id"):
+            return
+        orig = job["orig_asset"]
+        albums = [job["album_id"]] + [a for a in (job.get("more_albums") or "").split(",") if a]
+        if job.get("in_immich") and not job["drop_original"]:
+            ids = list(dict.fromkeys(ids + [orig]))
+        for album in albums:
+            im.add_to_album(album, ids)
+        before = self.jobs.saved_into(orig) if job.get("in_immich") and s["leave_album"] else None
+        if before and before[0] not in albums:
+            try:
+                im.remove_from_album(before[0], [orig])
+                self.jobs.event(job["id"], "Moved from %s to %s" % (before[1], job["album_name"]))
+            except ImmichError as e:         # that album may be gone
+                self.jobs.event(job["id"], "Still in %s: %s" % (before[1], e))
 
     def cleanup(self, job):
         shutil.rmtree(os.path.join(self.work, str(job["id"])), ignore_errors=True)

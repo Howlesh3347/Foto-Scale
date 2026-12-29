@@ -123,3 +123,31 @@ def test_immich_test_route(app_server, immich):
     app_server.ctx.settings.update({"immich_key": "wrong"})
     r = requests.post(app_server.url + "/api/immich/test").json()
     assert r["ok"] is False and "401" in r["error"]
+
+
+def test_what_the_phone_does_without_asking(app_server):
+    ask = lambda: requests.get(app_server.url + "/api/choices").json()["direct"]
+    put = lambda **s: requests.put(app_server.url + "/api/settings", json=s)
+    assert ask() == {"choice": "save", "album": "last"}
+    put(share_mode="upscale_reduce", share_album="alb-2")
+    assert ask() == {"choice": "upscale_reduce", "album": "alb-2"}
+    assert put(share_mode="nonsense").status_code == 400
+    put(share_ask=True)
+    assert ask() is None
+
+
+def test_album_tags_are_made_and_removed_in_immich(app_server, immich):
+    url = app_server.url + "/api/album-tags"
+    immich.albums["alb-1"]["albumName"] = "Trees / Leaves"
+    r = requests.post(url, json={"mode": "upscale_reduce", "album": "alb-1"}).json()["tags"]
+    assert [(t["mode"], t["album"]) for t in r] == [("upscale_reduce", "Trees - Leaves")]
+    assert "Foto Scale/Upscale and reduce size/Trees - Leaves" in immich.tags.values()
+    # One made in Immich shows here too; "Upscale" itself is no such tag and cannot be removed here.
+    app_server.ctx.pipeline.immich().tag_id("Foto Scale/Upscale/Wallpapers")
+    assert len(requests.get(url).json()["tags"]) == 2
+    own = next(k for k, v in immich.tags.items() if v == "Foto Scale/Upscale")
+    assert requests.delete(url + "/" + own).status_code == 404 and own in immich.tags
+    assert [t["mode"] for t in requests.delete(url + "/" + r[0]["id"]).json()["tags"]] == ["upscale"]
+    assert requests.post(url, json={"mode": "save", "album": "alb-1"}).status_code == 400
+    immich.fail_next["/api/tags"] = 500
+    assert requests.get(url).status_code == 502

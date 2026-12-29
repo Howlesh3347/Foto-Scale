@@ -35,13 +35,26 @@ DEFAULTS = {
     "tag_root": "Foto Scale",
     "from_immich": True,                    # tags in Immich start work (see orders in pipeline.py)
     "stack_original": True,
+    "leave_album": True,                    # with an album tag: out of the album Foto Scale once saved it into
+    # Harrbor's share sheet on the phone
+    "share_ask": False,                     # show the choices each time instead of sending at once
+    "share_mode": "save",
+    "share_album": "last",                  # an album's id, "" for none, "last" for the one used last on that phone
     "paused": False,
 }
 
 TAGS = {"waiting": "Waiting", "finished": "Finished", "failed": "Failed"}
 OLD_TAGS = ["Downloaded", "Downscaled", "Upscaled"]            # from before 0.4.0; nothing uses them
 # Giving a picture one of these tags in Immich, on the web or in the phone app, starts the work.
+# A tag below one of them, named after an album, also puts the result there: "Foto Scale/Upscale/Wallpapers".
 ORDERS = {"Upscale": "upscale", "Upscale and reduce size": "upscale_reduce", "Reduce size": "reduce"}
+# The original goes to Immich's trash once there is a finished picture.
+DROP = "Delete original"
+
+
+def album_label(name):
+    """An album's name as a tag. "/" would start another level there."""
+    return str(name).replace("/", "-").strip()
 
 
 class SettingsError(ValueError):
@@ -87,8 +100,13 @@ def validate(new, current):
             v = _num(v, 50, 100, "WebP quality", int)
         elif k == "jpegli_distance":
             v = _num(v, 0.5, 3.0, "jpegli strength")
-        elif k in ("stack_original", "paused", "from_immich"):
+        elif k in ("stack_original", "paused", "from_immich", "leave_album", "share_ask"):
             v = bool(v)
+        elif k == "share_mode":
+            if v not in SHARE:
+                raise SettingsError("unknown choice for sharing")
+        elif k == "share_album":
+            v = str(v or "").strip()[:64]
         elif k == "tag_root":
             v = str(v).strip()
             if not v:
