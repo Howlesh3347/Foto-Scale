@@ -136,3 +136,13 @@ def test_the_queue_shows_everything_that_is_still_to_do(ctx):
     assert ids[1:123] == [w for i, w in enumerate(waiting) if i not in (5, 9)]      # the next one first
     assert ids[123] == waiting[5]
     assert ids[124:] == done[::-1][:60]
+
+
+def test_last_progress_counts_upscaling_only(ctx):
+    j = ctx.jobs
+    assert j.last_progress() == 0
+    j.add(mode="save", state="finished")
+    waits = j.add(mode="upscale", state="waiting")
+    assert j.last_progress() == 0
+    j.update(waits, state="upscaling")
+    assert j.last_progress() > 0

@@ -211,10 +211,18 @@ def create_app(ctx):
         return JSONResponse({"ok": True, "version": VERSION})
 
     async def status(request):
+        """?view=todo|finished|failed&page=2 gives one page; without a view, ?limit= says how many finished ones."""
         s = ctx.settings.public()
+        view = request.query_params.get("view")
+        if view in ctx.jobs.VIEWS:
+            number = request.query_params.get("page") or "1"
+            jobs, page, pages = ctx.jobs.page(view, int(number) if number.isdigit() else 1, s["per_page"])
+        else:
+            view, page, pages, jobs = "", 1, 1, ctx.jobs.queue(int(request.query_params.get("limit", 60)))
         return JSONResponse({
+            "view": view, "page": page, "pages": pages, "progress": ctx.jobs.last_progress(), "remind_hours": s["remind_hours"],
             "version": VERSION, "counts": ctx.jobs.counts(), "states": STATES, "active": ACTIVE,
-            "jobs": [dict(to_json(j), thumb=has_thumb(j)) for j in ctx.jobs.queue(int(request.query_params.get("limit", 60)))],
+            "jobs": [dict(to_json(j), thumb=has_thumb(j)) for j in jobs],
             "pc": {"seen": ctx.pipeline.pc_seen, "problem": ctx.pipeline.pc_problem}, "paused": s["paused"],
             "immich_ready": bool(ctx.settings.get("immich_key")),
         })
@@ -254,8 +262,11 @@ def create_app(ctx):
         j = ctx.jobs.get(jid)
         if not j:
             return err("no such job", 404)
-        if j["state"] == "upscaling":
-            return err("Gigapixel has this picture right now; wait for it to finish")
+        if j.get("orig_asset") and ctx.pipeline.tag_state(j):
+            try:                                 # it no longer waits in Immich either
+                await run_in_threadpool(lambda: ctx.pipeline.set_tag(ctx.pipeline.immich(), j, j["orig_asset"], None, "waiting"))
+            except ImmichError:
+                pass
         ctx.pipeline.cleanup(j)
         ctx.pipeline.drop_thumb(jid)
         ctx.jobs.delete(jid)

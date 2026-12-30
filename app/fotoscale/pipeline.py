@@ -27,6 +27,7 @@ from .immich import Immich, ImmichError
 ORDERS_EVERY = 10                            # seconds between looks at Immich's tags
 ALBUMS_EVERY = 30                            # seconds between looks at its albums
 RETRY_WAIT = [30, 120, 600]              # seconds before the 2nd, 3rd and 4th try
+PC_RETRY_WAIT = [30]                     # Gigapixel gets a picture twice, then it counts as failed
 SAFE = re.compile(r"[^\w.\- ()\[\]]+", re.U)
 
 
@@ -139,11 +140,11 @@ class Pipeline:
         if new_state in TAGS:
             im.tag("%s/%s" % (root, TAGS[new_state]), [asset])
 
-    def fail(self, job, err, permanent=False):
+    def fail(self, job, err, permanent=False, waits=RETRY_WAIT):
         attempts = (job.get("attempts") or 0) + 1
         msg = str(err)[:400]
         self.jobs.event(job["id"], "Problem: " + msg)
-        if permanent or attempts > len(RETRY_WAIT):
+        if permanent or attempts > len(waits):
             self.jobs.update(job["id"], state="failed", error=msg, attempts=attempts)
             if job.get("orig_asset"):
                 try:
@@ -152,7 +153,7 @@ class Pipeline:
                 except Exception:
                     pass
         else:
-            self.jobs.update(job["id"], error=msg, attempts=attempts, next_try=time.time() + RETRY_WAIT[attempts - 1])
+            self.jobs.update(job["id"], error=msg, attempts=attempts, next_try=time.time() + waits[attempts - 1])
 
     @staticmethod
     def tag_state(job):
@@ -325,7 +326,7 @@ class Pipeline:
 
     def pc_failed(self, jid, why):
         self.jobs.update(jid, state="waiting", note="")
-        self.fail(self.jobs.get(jid), why)
+        self.fail(self.jobs.get(jid), why, waits=PC_RETRY_WAIT)
 
     # -- steps
     def step_queued(self, job):

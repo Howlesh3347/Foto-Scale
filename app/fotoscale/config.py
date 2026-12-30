@@ -43,6 +43,8 @@ DEFAULTS = {
     "share_mode": "save",
     "share_album": "last",                  # an album's id, "" for none, "last" for the one used last on that phone
     "paused": False,
+    "per_page": 50,                         # pictures on one page of the queue
+    "remind_hours": 3,                      # the phone reminds of what is left after this long without progress; 0: never
 }
 
 TAGS = {"waiting": "Waiting", "finished": "Finished", "failed": "Failed"}
@@ -101,6 +103,10 @@ def validate(new, current):
                 raise SettingsError("Scale must be 2, 4 or 6")
         elif k == "max_megapixels":
             v = _num(v, 10, 500, "Largest result", int)
+        elif k == "per_page":
+            v = _num(v, 5, 200, "Pictures per page", int)
+        elif k == "remind_hours":
+            v = _num(v, 0, 72, "Reminder", int)
         elif k == "webp_quality":
             v = _num(v, 50, 100, "WebP quality", int)
         elif k == "jpegli_distance":
