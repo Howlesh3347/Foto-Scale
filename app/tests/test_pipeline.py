@@ -332,7 +332,9 @@ def test_a_smaller_step_is_fine_but_only_of_the_same_picture(ctx, tmp_path, w, h
     jid = add_file(ctx, picture(tmp_path / "a.png", 400, 300))
     ctx.pipeline.tick()
     ctx.pipeline.pc_next()
-    picture(tmp_path / "r.png", w, h)
+    from PIL import Image
+    im = Image.open(tmp_path / "a.png")
+    (im if w >= h else im.transpose(Image.ROTATE_90)).resize((w, h)).save(tmp_path / "r.png")
     if ok:
         ctx.pipeline.pc_result(jid, str(tmp_path / "r.png"))
         assert ctx.jobs.get(jid)["state"] == "upscaled"
@@ -363,6 +365,26 @@ def test_a_wrong_result_is_not_taken(ctx, tmp_path):
     assert ctx.jobs.get(jid)["state"] == "upscaling"
     ctx.pipeline.pc_result(jid, picture(tmp_path / "turned.png", 600, 1200))                     # a phone photo, upright
     assert ctx.jobs.get(jid)["state"] == "upscaled"
+
+
+def test_the_result_of_another_picture_is_not_taken(ctx, tmp_path):
+    from PIL import Image, ImageDraw
+    def scene(name, w, h, spots, mode="RGB"):
+        im = Image.new(mode, (w, h), (40, 60, 90) if mode == "RGB" else (0, 0, 0, 0))
+        for x, y, r, c in spots:
+            ImageDraw.Draw(im).ellipse([(x - r) * w, y * h - r * w, (x + r) * w, y * h + r * w], fill=c)
+        im.save(tmp_path / name)
+        return str(tmp_path / name)
+    one, two = [(.3, .3, .2, (240, 200, 120)), (.7, .7, .1, (10, 10, 10))], [(.7, .3, .2, (240, 200, 120)), (.3, .7, .15, (200, 30, 30))]
+    for mode in ("RGB", "RGBA"):
+        jid = add_file(ctx, scene("a.png", 300, 400, one, mode))
+        ctx.pipeline.tick()
+        ctx.pipeline.pc_next()
+        with pytest.raises(ValueError, match="different picture"):
+            ctx.pipeline.pc_result(jid, scene("b.png", 1200, 1600, two, mode))
+        assert ctx.jobs.get(jid)["state"] == "upscaling"
+        ctx.pipeline.pc_result(jid, scene("c.png", 1200, 1600, one, mode))
+        assert ctx.jobs.get(jid)["state"] == "upscaled"
 
 
 def test_no_stack_when_turned_off_and_jpg_stays_jpg(ctx, immich, tmp_path):

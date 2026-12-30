@@ -54,6 +54,35 @@ def thumbnail(src, dst, side=THUMB_SIDE, quality=78):
     return dst
 
 
+def same_picture(a, b):
+    """Whether `b` shows what `a` shows, whatever its size and colour profile. True as well when that can't be told."""
+    from PIL import ImageOps, ImageStat
+    small = []
+    for path in (a, b):
+        with Image.open(path) as im:
+            try:
+                im.draft("RGB", (256, 256))
+            except Exception:
+                pass
+            im = ImageOps.exif_transpose(im)
+            upright = im.width < im.height
+            if im.mode != "RGB":
+                im.thumbnail((256, 256), Image.BOX)
+                im = im.convert("RGBA")
+                bg = Image.new("RGB", im.size, (28, 29, 34))
+                bg.paste(im, mask=im.getchannel("A"))
+                im = bg
+            small.append((upright, im.resize((24, 24), Image.BOX).convert("L")))
+    if small[0][0] != small[1][0]:
+        return True
+    (_, x), (_, y) = small
+    (mx, my), (sx, sy) = zip(*[(s.mean[0], s.stddev[0]) for s in (ImageStat.Stat(x), ImageStat.Stat(y))])
+    if sx < 3 or sy < 3:
+        return abs(mx - my) < 30 and abs(sx - sy) < 10
+    both = sum((p - mx) * (q - my) for p, q in zip(x.tobytes(), y.tobytes())) / 576
+    return both / (sx * sy) > 0.93
+
+
 def taken_date(path):
     """When the picture was taken, from its own photo information (EXIF DateTimeOriginal, else DateTime), as ISO 8601;
     None if it has none. 0.1.6: both copies in Immich get this date, so the finished one sorts next to its original

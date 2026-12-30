@@ -319,6 +319,9 @@ class Pipeline:
         by = l / long
         if not 1 < by <= job["factor"] + 0.02 + 2 / long or abs(s - short * by) > 2 + by:
             raise ValueError("expected %dx%d times %s, got %dx%d" % (job["width"], job["height"], job["factor"], info["w"], info["h"]))
+        original = os.path.join(self.dir_for(job), "original")
+        if os.path.exists(original) and not imaging.same_picture(original, path):
+            raise ValueError("this is a different picture")
         os.replace(path, os.path.join(self.dir_for(job), "upscaled"))
         self.jobs.update(jid, state="upscaled", note="", error="", attempts=0)
         self.jobs.event(jid, "Upscaled to %dx%d" % (info["w"], info["h"]))
