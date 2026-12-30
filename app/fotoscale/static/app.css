@@ -68,6 +68,7 @@ html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.
 .fs-step { font-size: 12px; padding: 4px 10px; border-radius: 8px; background: rgba(255,255,255,.05); color: rgba(255,255,255,.4); }
 .fs-step.is-done { background: rgba(126,226,168,.12); color: var(--good); }
 .fs-step.is-now { background: rgba(143,184,255,.16); color: var(--busy); animation: fs-pulse 1.8s ease-in-out infinite; animation-delay: var(--fs-beat, 0ms); }
+.fs-step.is-next { background: rgba(143,184,255,.1); color: var(--busy); }
 .is-paused .fs-step.is-now { animation: none; }
 @keyframes fs-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .fs-step.is-now { animation: none; } }

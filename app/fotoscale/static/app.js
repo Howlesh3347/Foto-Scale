@@ -60,7 +60,7 @@
     var at = failed ? (!j.width ? 0 : 1) : j.state === "finished" ? names.length : Math.max(0, names.indexOf(AT[j.state]));
     var steps = names.map(function (n, i) {
       var is = i < at ? "done" : i > at ? "todo" : failed ? "bad" : "now";
-      return el("span", { class: "fs-step is-" + is, "data-step": n, text: is === "now" && j.state === "waiting" ? STEP[n].wait : STEP[n][is] });
+      return el("span", { class: "fs-step is-" + (is === "now" && j.queued_there ? "next" : is), "data-step": n, text: is === "now" && j.queued_there ? "In Gigapixel's queue" : is === "now" && j.state === "waiting" ? STEP[n].wait : STEP[n][is] });
     });
     var note = j.state === "failed" ? (j.error || "Failed") : (j.error ? "Retrying: " + j.error : (j.note || ""));
     var actions = el("div", { class: "fs-job-actions" }, [

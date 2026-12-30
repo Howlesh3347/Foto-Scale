@@ -355,7 +355,7 @@ def create_app(ctx):
         ctx.pipeline.pc_seen = time.time()
         return JSONResponse({"waiting": ctx.jobs.count("waiting"), "paused": ctx.settings.get("paused"),
                              "problem": ctx.pipeline.pc_problem,
-                             "taken": [ctx.pipeline.pc_job(j) for j in ctx.jobs.list(200, ["upscaling"])]})
+                             "taken": [ctx.pipeline.pc_job(j) for j in reversed(ctx.jobs.list(5000, ["upscaling"]))]})
 
     async def pc_next(request):
         return JSONResponse({"job": ctx.pipeline.pc_next()})
