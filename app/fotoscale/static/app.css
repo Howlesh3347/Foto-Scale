@@ -8,9 +8,9 @@ html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.
 .fs-logo { width: 26px; height: 26px; }
 .fs-ver { color: var(--dim); font-weight: 400; font-size: 12px; }
 .fs-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
-.fs-tab { font: inherit; padding: 7px 13px; border-radius: 9px; border: 1px solid transparent; background: none; color: var(--dim); cursor: pointer; }
-.fs-tab:hover { color: var(--text); background: rgba(255,255,255,.06); }
-.fs-tab.is-on { color: var(--text); background: rgba(255,255,255,.1); border-color: var(--line); }
+.fs-tab, .fs-view { font: inherit; padding: 7px 13px; border-radius: 9px; border: 1px solid transparent; background: none; color: var(--dim); cursor: pointer; }
+.fs-tab:hover, .fs-view:hover { color: var(--text); background: rgba(255,255,255,.06); }
+.fs-tab.is-on, .fs-view.is-on { color: var(--text); background: rgba(255,255,255,.1); border-color: var(--line); }
 .fs-main { max-width: 980px; margin: 0 auto; padding: 18px 20px 60px; }
 .fs-pane { display: none; } .fs-pane.is-on { display: block; }
 .fs-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; margin-bottom: 14px; }
@@ -44,10 +44,6 @@ html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.
 .fs-status { margin: 0; color: var(--dim); }
 .fs-status.is-good { color: var(--good); } .fs-status.is-bad { color: var(--bad); }
 .fs-banner { border-radius: 12px; padding: 11px 14px; margin-bottom: 14px; background: rgba(255,209,102,.12); border: 1px solid rgba(255,209,102,.35); }
-.fs-counts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
-.fs-count { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
-.fs-count b { display: block; font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.fs-count span { color: var(--dim); font-size: 12px; }
 .fs-jobs { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 .fs-job { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 13px 15px; cursor: pointer;
   display: flex; gap: 14px; align-items: center; }
@@ -93,8 +89,7 @@ html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.
 @media (max-width: 640px) {
   .fs-head { padding: 10px 12px; gap: 10px; }
   .fs-main { padding: 14px 12px 50px; }
-  .fs-counts { grid-template-columns: repeat(3, 1fr); }
-  .fs-grid2, .fs-grid3 { grid-template-columns: 1fr; }
+    .fs-grid2, .fs-grid3 { grid-template-columns: 1fr; }
   .fs-tab { padding: 6px 10px; }
 }
 
@@ -119,3 +114,14 @@ a.fs-btn { text-decoration: none; display: inline-flex; align-items: center; }
 .fs-item-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .fs-addrow .fs-input { flex: 1 0 100%; } .fs-addrow .fs-btn { margin-left: auto; } }
 .fs-check-top { margin: 0 0 6px; } .fs-check input { flex: none; }
+
+/* 0.6.0: to do, finished and failed, in pages */
+.fs-viewbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.fs-views { display: flex; gap: 4px; min-width: 0; overflow-x: auto; }
+.fs-view { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.fs-views b { font-weight: 600; font-variant-numeric: tabular-nums; } .fs-views .is-bad b { color: var(--bad); }
+.fs-pages { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; margin: 14px 0; }
+.fs-pages[hidden] { display: none; }
+.fs-pages .fs-btn { min-width: 34px; font-variant-numeric: tabular-nums; } .fs-pages .is-on { background: var(--gold); border-color: var(--gold); color: #1b1300; }
+.fs-gap { color: var(--dim); }
+@media (max-width: 600px) { .fs-view { padding: 7px 9px; gap: 6px; } .fs-viewbar > .fs-btn { padding: 8px 11px; } }

@@ -4,7 +4,7 @@
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
   var T = function (id) { return $('[data-testid="' + id + '"]'); };
-  var S = { settings: null, status: null, albums: [], tokenShown: false, timer: null, thumbFailed: {} };
+  var S = { settings: null, status: null, albums: [], tokenShown: false, timer: null, thumbFailed: {}, view: "todo", page: 1 };
 
   // The steps of each choice. Each step says what is true now: still to do (grey), at it or next in line (pulsing), done.
   var STEP = {
@@ -16,7 +16,8 @@
   var STEPS = { save: ["save"], upscale: ["save", "upscale", "finish"], upscale_reduce: ["save", "upscale", "finish"], reduce: ["read", "finish"] };
   var AT = { queued: "save", waiting: "upscale", upscaling: "upscale", upscaled: "finish" };
   var MODE = { save: "Save", upscale: "Upscale", upscale_reduce: "Upscale and reduce size", reduce: "Reduce size" };
-  var COUNTS = [["waiting", "Waiting"], ["upscaling", "In Gigapixel"], ["working", "In progress"], ["finished", "Finished"], ["failed", "Failed"]];
+  var VIEWS = [["todo", "To do"], ["finished", "Finished"], ["failed", "Failed"]];
+  var NOTHING = { todo: "Nothing to do. Send a picture from your browser or phone, tag one in Immich, or use Add.", finished: "Nothing finished yet.", failed: "Nothing failed." };
 
   function api(method, path, body) {
     var opt = { method: method, headers: {} };
@@ -64,7 +65,7 @@
     var note = j.state === "failed" ? (j.error || "Failed") : (j.error ? "Retrying: " + j.error : (j.note || ""));
     var actions = el("div", { class: "fs-job-actions" }, [
       j.state === "failed" ? el("button", { class: "fs-btn fs-btn-sm", text: "Retry", "data-action": "retry", onclick: function (ev) { ev.stopPropagation(); retry(j.id); } }) : null,
-      j.state !== "upscaling" ? el("button", { class: "fs-btn fs-btn-sm", text: "Remove", "data-action": "remove", onclick: function (ev) { ev.stopPropagation(); removeJob(j.id); } }) : null
+      el("button", { class: "fs-btn fs-btn-sm", text: "Remove", "data-action": "remove", onclick: function (ev) { ev.stopPropagation(); removeJob(j.id); } })
     ]);
     // 0.2.6: a small preview so the picture is easy to recognise (kept from when it came in, or Immich's own)
     var thumb = el("div", { class: "fs-thumb", "data-testid": "job-thumb" });
@@ -100,9 +101,13 @@
     S.status = st;
     T("version").textContent = "v" + st.version;
     var c = st.counts, working = (c.queued || 0) + (c.upscaled || 0);
-    var vals = { waiting: c.waiting || 0, working: working, upscaling: c.upscaling || 0, finished: c.finished || 0, failed: c.failed || 0 };
-    var counts = T("counts"); counts.textContent = "";
-    COUNTS.forEach(function (k) { counts.appendChild(el("div", { class: "fs-count", "data-count": k[0] }, [el("b", { text: String(vals[k[0]]) }), el("span", { text: k[1] })])); });
+    var vals = { todo: (c.waiting || 0) + (c.upscaling || 0) + working, finished: c.finished || 0, failed: c.failed || 0 };
+    paintViews(vals);
+    var parts = [[c.waiting, "waiting for Gigapixel"], [c.upscaling, "in Gigapixel"], [working, "being saved or reduced"]].filter(function (p) { return p[0]; });
+    T("counts").textContent = parts.map(function (p) { return p[0] + " " + p[1]; }).join(", ");
+    T("counts").hidden = st.view !== "todo" || !parts.length;
+    S.page = st.page;
+    paintPages(st.page, st.pages);
     // Drawn again only when something changed. All pulse together, also the ones drawn later.
     var list = T("jobs"), again = Object.keys(S.thumbFailed).filter(function (id) { return S.thumbFailed[id] < Date.now() - 60000; });
     var now = JSON.stringify([st.jobs, again]);          // a preview that failed is tried again after a minute
@@ -113,7 +118,7 @@
       st.jobs.forEach(function (j) { list.appendChild(jobCard(j)); });
     }
     list.classList.toggle("is-paused", !!st.paused);
-    T("empty").hidden = st.jobs.length > 0;
+    T("empty").hidden = st.jobs.length > 0; T("empty").textContent = NOTHING[st.view] || "";
     T("pause").textContent = st.paused ? "Resume" : "Pause";
     var b = T("banner"), problems = [];
     if (!st.immich_ready) problems.push("Add your Immich API key in Settings to start.");
@@ -126,8 +131,46 @@
     ps.textContent = here ? "Harrbor on your PC is ready." : seen ? "Harrbor on your PC was last here " + when(seen) + "." : "Harrbor on your PC has not been here yet.";
     ps.className = "fs-status" + (here ? " is-good" : "");
   }
+  // The three lists, and the pages of the one that shows. Drawn again only when they change, so a press is never lost.
+  function paintViews(vals) {
+    var box = T("views"), now = JSON.stringify([vals, S.view]);
+    if (now === box.drawn) return;
+    box.drawn = now; box.textContent = "";
+    VIEWS.forEach(function (v) {
+      box.appendChild(el("button", { class: "fs-view" + (v[0] === S.view ? " is-on" : "") + (v[0] === "failed" && vals.failed ? " is-bad" : ""), role: "tab",
+        "aria-selected": String(v[0] === S.view), "data-view": v[0], onclick: function () { go(v[0], 1); } }, [v[1], el("b", { text: String(vals[v[0]]) })]));
+    });
+  }
+  function paintPages(page, pages) {
+    ["pages-top", "pages-bottom"].forEach(function (id) {
+      var nav = T(id), now = page + "/" + pages;
+      nav.hidden = pages < 2;
+      if (now === nav.drawn) return;
+      nav.drawn = now; nav.textContent = "";
+      var to = function (n, text, label) {
+        var b = el("button", { class: "fs-btn fs-btn-sm" + (n === page && !label ? " is-on" : ""), text: text, onclick: function () { go(S.view, n, id === "pages-bottom"); } });
+        if (label) b.setAttribute("aria-label", label); else b.setAttribute("data-page", n);
+        if (n === page && !label) b.setAttribute("aria-current", "page");
+        if (n < 1 || n > pages) b.disabled = true;
+        nav.appendChild(b);
+      };
+      to(page - 1, "\u2039", "Previous page");
+      var last = 0;
+      for (var n = 1; n <= pages; n++) {
+        if (n > 1 && n < pages && Math.abs(n - page) > 2) continue;
+        if (n - last > 1) nav.appendChild(el("span", { class: "fs-gap", text: "\u2026" }));
+        to(n, String(n)); last = n;
+      }
+      to(page + 1, "\u203a", "Next page");
+    });
+  }
+  function go(view, page, up) {
+    S.view = view; S.page = page;
+    return refresh().then(function () { if (up) window.scrollTo(0, 0); });
+  }
   function refresh() {
-    return api("GET", "/api/status").then(paintStatus).catch(function (e) { var b = T("banner"); b.hidden = false; b.textContent = "Foto Scale is not answering: " + e.message; });
+    var asked = S.view + S.page;
+    return api("GET", "/api/status?view=" + S.view + "&page=" + S.page).then(function (st) { if (asked === S.view + S.page) paintStatus(st); }).catch(function (e) { var b = T("banner"); b.hidden = false; b.textContent = "Foto Scale is not answering: " + e.message; });
   }
   function retry(id) { api("POST", "/api/jobs/" + id + "/retry").then(refresh).catch(function (e) { dialog("Could not retry", e.message); }); }
   function removeJob(id) { api("DELETE", "/api/jobs/" + id).then(refresh).catch(function (e) { dialog("Could not remove", e.message); }); }

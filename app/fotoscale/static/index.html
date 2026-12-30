@@ -22,9 +22,14 @@
   <div class="fs-banner" data-testid="banner" hidden></div>
 
   <section class="fs-pane is-on" data-pane="queue">
-    <div class="fs-counts" data-testid="counts"></div>
-    <div class="fs-row fs-row-end"><button class="fs-btn" data-testid="pause"></button></div>
+    <div class="fs-viewbar">
+      <div class="fs-views" data-testid="views" role="tablist"></div>
+      <button class="fs-btn" data-testid="pause"></button>
+    </div>
+    <p class="fs-hint fs-hint-top" data-testid="counts"></p>
+    <nav class="fs-pages" data-testid="pages-top" aria-label="Pages"></nav>
     <div class="fs-jobs" data-testid="jobs"></div>
+    <nav class="fs-pages" data-testid="pages-bottom" aria-label="Pages"></nav>
     <p class="fs-empty" data-testid="empty" hidden>Nothing yet. Send a picture from your browser or phone, or use Add.</p>
   </section>
 
@@ -63,6 +68,14 @@
         <label class="fs-label">Album<select class="fs-input" data-key="share_album" data-testid="share-album"><option value="last">The one used last on the phone</option><option value="">Library (no album)</option></select></label>
       </div>
       <p class="fs-hint">Other files than pictures always ask for a folder.</p>
+    </div>
+    <div class="fs-card">
+      <h2>Queue</h2>
+      <div class="fs-grid2">
+        <label class="fs-label">Pictures per page<input class="fs-input" type="number" min="5" max="200" step="1" data-key="per_page" data-number data-testid="per-page"></label>
+        <label class="fs-label">Remind me on the phone after<select class="fs-input" data-key="remind_hours" data-number data-testid="remind"><option value="1">1 hour</option><option value="3">3 hours</option><option value="6">6 hours</option><option value="12">12 hours</option><option value="24">A day</option><option value="0">Never</option></select></label>
+      </div>
+      <p class="fs-hint">The reminder comes when pictures are left and none was upscaled for that long, and again each time that passes.</p>
     </div>
     <div class="fs-card">
       <h2>Upscaling</h2>

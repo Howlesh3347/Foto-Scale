@@ -2,6 +2,14 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.6.0 — 2026-12-30 — Pages, and nothing gets lost
+- The queue has three lists: To do, Finished and Failed, each in pages with buttons above and below. Pictures per page is
+  a setting (50). To do shows what is worked on first, then the rest in the order Gigapixel gets it.
+- Finished pictures keep their preview and details, however many there are.
+- A picture that Gigapixel did not upscale is tried once more by itself. If that fails too, it is under Failed.
+- A picture can be removed while Gigapixel has it. Harrbor on the PC cancels it there.
+- "Remind me on the phone after": Harrbor on the phone says how many pictures are left when nothing moved for that long.
+
 ## 0.5.4 — 2026-12-29 — The whole queue
 - The queue shows every picture that is still to do, not only the newest 60 pictures. What is worked on comes first, then
   the rest in the order it is done, then what failed and the last 60 finished ones.

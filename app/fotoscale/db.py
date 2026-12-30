@@ -86,6 +86,29 @@ class Jobs:
         with self.lock:
             return [dict(r) for r in self.conn.execute(q, args + [limit])]
 
+    VIEWS = {"todo": ACTIVE, "finished": ["finished"], "failed": ["failed"]}
+
+    def page(self, view, page, per):
+        """One page of a view: (jobs, page, pages). To do: in the order it is done; the others: the last one first."""
+        states = self.VIEWS[view]
+        marks = ",".join("?" * len(states))
+        order = ("CASE state WHEN 'upscaled' THEN 0 WHEN 'upscaling' THEN 1 WHEN 'waiting' THEN 2 ELSE 3 END, id"
+                 if view == "todo" else "COALESCE(finished, updated) DESC, id DESC")
+        with self.lock:
+            total = self.conn.execute("SELECT COUNT(*) FROM jobs WHERE state IN (%s)" % marks, states).fetchone()[0]
+            pages = max(1, -(-total // per))
+            page = min(max(1, page), pages)
+            rows = self.conn.execute("SELECT * FROM jobs WHERE state IN (%s) ORDER BY %s LIMIT ? OFFSET ?" % (marks, order),
+                                     states + [per, (page - 1) * per])
+            return [dict(r) for r in rows], page, pages
+
+    def last_progress(self):
+        """When upscaling last got anywhere, or a picture came in for it."""
+        with self.lock:
+            return self.conn.execute("SELECT MAX(CASE state WHEN 'waiting' THEN created ELSE updated END) FROM jobs "
+                                     "WHERE state IN ('waiting', 'upscaling', 'upscaled', 'finished') "
+                                     "AND mode LIKE 'upscale%'").fetchone()[0] or 0
+
     def queue(self, finished=60):
         """What is still to do, in the order it is done, then what failed, then the last finished ones."""
         order = ["upscaling", "upscaled", "queued", "waiting"]

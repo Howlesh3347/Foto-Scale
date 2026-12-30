@@ -111,9 +111,7 @@ def test_job_detail_retry_delete(app_server):
     jobs.update(a, state="failed", error="x")
     r = requests.post(app_server.url + "/api/jobs/%d/retry" % a)
     assert r.json()["state"] == "queued" and jobs.get(a)["state"] == "queued"
-    jobs.update(a, state="upscaling")
-    assert requests.delete(app_server.url + "/api/jobs/%d" % a).status_code == 400          # Gigapixel has it
-    jobs.update(a, state="finished")
+    jobs.update(a, state="upscaling")                  # Harrbor on the PC cancels it in Gigapixel
     assert requests.delete(app_server.url + "/api/jobs/%d" % a).status_code == 200 and jobs.get(a) is None
     assert requests.get(app_server.url + "/api/jobs/999").status_code == 404
 
@@ -169,3 +167,16 @@ def test_a_removed_album_tag_stays_away_until_added_again(app_server, immich):
     immich.albums["alb-1"]["albumName"] = "Drawings"
     assert sorted((t["mode"], t["album"]) for t in tags()) == [
         ("upscale", "Drawings"), ("upscale_reduce", "Drawings"), ("upscale_reduce", "Wallpapers")]
+
+
+def test_a_picture_gets_a_second_chance_in_gigapixel_then_fails(app_server):
+    ctx, url = app_server.ctx, app_server.url
+    a = ctx.jobs.add(mode="upscale", filename="a.png", state="waiting", width=100, height=50, fmt="png", factor=6)
+    for state in ("waiting", "failed"):
+        ctx.jobs.update(a, next_try=0)
+        assert requests.post(url + "/api/pc/next").json()["job"]["id"] == a
+        requests.post(url + "/api/pc/jobs/%d" % a, json={"failed": "It never came back."})
+        assert ctx.jobs.get(a)["state"] == state
+    st = requests.get(url + "/api/status?view=failed").json()
+    assert [j["id"] for j in st["jobs"]] == [a] and (st["page"], st["pages"]) == (1, 1) and st["remind_hours"] == 3
+    assert requests.get(url + "/api/status?view=todo&page=9").json()["jobs"] == []

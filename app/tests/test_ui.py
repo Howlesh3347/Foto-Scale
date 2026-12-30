@@ -58,6 +58,11 @@ def seed(ctx):
     return ids
 
 
+def view(page, name):
+    page.click('[data-view="%s"]' % name)
+    page.wait_for_function("n => window.FotoScale.state.status.view === n", arg=name)
+
+
 def card(page, jid):
     return page.locator('[data-job="%d"]' % jid)
 
@@ -93,12 +98,14 @@ def test_queue_cards_show_each_step(page):
     assert steps(page, ids["waiting"]) == {"Saved": "done", "Waiting to upscale": "now", "Finish": "todo"}
     assert steps(page, ids["upscaling"]) == {"Saved": "done", "Upscaling": "now", "Finish": "todo"}
     assert "Cloud render" in card(page, ids["upscaling"]).inner_text()
+    assert card(page, ids["waiting"]).locator(".fs-pill", has_text="Upscale and reduce size").count() == 1
+    view(page, "finished")
     assert steps(page, ids["finished"]) == {"Read": "done", "Finished": "done"}
     assert steps(page, ids["save"]) == {"Saved": "done"}
+    assert card(page, ids["finished"]).locator(".fs-pill", has_text="Artwork").count() == 1
+    view(page, "failed")
     assert steps(page, ids["failed"]) == {"Saved": "done", "Not upscaled": "bad", "Finish": "todo"}
     assert "did not take" in card(page, ids["failed"]).inner_text()
-    assert card(page, ids["finished"]).locator(".fs-pill", has_text="Artwork").count() == 1
-    assert card(page, ids["waiting"]).locator(".fs-pill", has_text="Upscale and reduce size").count() == 1
 
 
 def test_only_the_current_step_pulses_and_never_jumps(page):
@@ -142,6 +149,7 @@ def test_queue_cards_show_a_preview(page, tmp_path):
     imaging.thumbnail(red, ctx.pipeline.thumb_path(ids["finished"]))
     imaging.thumbnail(red, ctx.pipeline.thumb_path(ids["queued"]))
     open_page(page)
+    view(page, "finished")
     card = page.locator('[data-job="%d"]' % ids["finished"])
     img = card.locator("[data-testid=job-thumb] img")
     img.wait_for()
@@ -166,6 +174,7 @@ def test_preview_that_fails_to_load_leaves_the_placeholder(page):
     ctx = page.ctx_app
     jid = ctx.jobs.add(mode="save", filename="ghost.png", state="finished", orig_asset="no-such-asset")
     open_page(page)
+    view(page, "finished")
     thumb = page.locator('[data-job="%d"] [data-testid=job-thumb]' % jid)
     page.wait_for_function("t => !t.querySelector('img')", arg=thumb.element_handle(), timeout=5000)
     page.evaluate("window.FotoScale.refresh()")
@@ -176,20 +185,62 @@ def test_preview_that_fails_to_load_leaves_the_placeholder(page):
 def test_counts(page):
     seed(page.ctx_app)
     open_page(page)
-    c = {e.get_attribute("data-count"): e.locator("b").inner_text() for e in page.locator(".fs-count").all()}
-    assert c == {"waiting": "1", "working": "1", "upscaling": "1", "finished": "2", "failed": "1"}
+    c = {e.get_attribute("data-view"): e.locator("b").inner_text() for e in page.locator("[data-view]").all()}
+    assert c == {"todo": "3", "finished": "2", "failed": "1"}
+    assert page.get_by_test_id("counts").inner_text() == "1 waiting for Gigapixel, 1 in Gigapixel, 1 being saved or reduced"
+    view(page, "failed")
+    assert not page.get_by_test_id("counts").is_visible()
+
+
+def test_pages_of_the_queue(page):
+    """What is worked on first, then the rest in the order Gigapixel gets it, a page at a time."""
+    ctx = page.ctx_app
+    ids = [ctx.jobs.add(mode="upscale", filename="p%03d.png" % i, state="waiting", width=10) for i in range(23)]
+    ctx.jobs.update(ids[4], state="upscaling")
+    ctx.settings.update({"per_page": 5})
+    open_page(page)
+    shown = lambda: [int(e.get_attribute("data-job")) for e in page.locator("[data-job]").all()]
+    assert shown() == [ids[4], ids[0], ids[1], ids[2], ids[3]]
+    top, bottom = page.get_by_test_id("pages-top"), page.get_by_test_id("pages-bottom")
+    for nav in (top, bottom):
+        assert nav.locator("[data-page]").all_inner_texts() == ["1", "2", "3", "5"]
+        assert nav.get_by_label("Previous page").is_disabled()
+    bottom.locator('[data-page="5"]').click()
+    page.wait_for_function("() => window.FotoScale.state.status.page === 5")
+    assert shown() == ids[20:] and page.evaluate("scrollY") == 0 and bottom.get_by_label("Next page").is_disabled()
+    top.get_by_label("Previous page").click()
+    page.wait_for_function("() => window.FotoScale.state.status.page === 4")
+    assert shown() == ids[15:20]
+    # The page went away meanwhile: the last one there is.
+    for i in ids[5:]:
+        ctx.jobs.update(i, state="finished")
+    page.evaluate("window.FotoScale.refresh()")
+    page.wait_for_function("() => window.FotoScale.state.status.pages === 1")
+    assert not top.is_visible() and len(shown()) == 5
+    view(page, "finished")
+    assert shown() == ids[:17:-1]
+    for w, name in ((1280, "desktop"), (390, "phone")):
+        page.set_viewport_size({"width": w, "height": 900})
+        assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+        page.evaluate("scrollTo(0, 0)")
+        page.screenshot(path=os.path.join(SHOTS, "pages-%s.png" % name))
+    assert page.errors == []
 
 
 def test_buttons_on_cards(page):
     ids = seed(page.ctx_app)
     page.ctx_app.jobs.update(ids["failed"], orig_asset=None)        # failed before reaching Immich: retry starts over
     open_page(page)
+    # Gigapixel has it: Harrbor on the PC sees that it is gone, and cancels it there.
+    card(page, ids["upscaling"]).locator('[data-action="remove"]').click()
+    page.wait_for_function("() => !document.querySelector('[data-job=\"%d\"]')" % ids["upscaling"])
+    view(page, "failed")
     assert card(page, ids["failed"]).locator('[data-action="retry"]').count() == 1
-    assert card(page, ids["finished"]).locator('[data-action="retry"]').count() == 0
-    assert card(page, ids["upscaling"]).locator('[data-action="remove"]').count() == 0   # can't remove while Gigapixel has it
     card(page, ids["failed"]).locator('[data-action="retry"]').click()
     page.wait_for_function("() => !document.querySelector('[data-job=\"%d\"].is-failed')" % ids["failed"])
     assert page.ctx_app.jobs.get(ids["failed"])["state"] != "failed"
+    view(page, "finished")
+    assert card(page, ids["finished"]).locator('[data-action="retry"]').count() == 0
     card(page, ids["save"]).locator('[data-action="remove"]').click()
     page.wait_for_function("() => !document.querySelector('[data-job=\"%d\"]')" % ids["save"])
 
@@ -257,10 +308,13 @@ def test_settings_show_and_save(page):
     assert page.get_by_test_id("megapixels").input_value() == "100"
     page.get_by_test_id("megapixels").fill("80")
     page.get_by_test_id("webp-q").fill("85")
+    assert (page.get_by_test_id("per-page").input_value(), page.get_by_test_id("remind").input_value()) == ("50", "3")
+    page.get_by_test_id("per-page").fill("20")
+    page.get_by_test_id("remind").select_option("0")
     page.get_by_test_id("save").click()
     page.wait_for_function("() => document.querySelector('[data-testid=save-msg]').textContent === 'Saved.'")
     s = page.ctx_app.settings.get()
-    assert (s["upscale_factor"], s["max_megapixels"]) == (4, 80) and s["webp_quality"] == 85 and s["immich_key"] == "test-immich-key"
+    assert (s["upscale_factor"], s["max_megapixels"]) == (4, 80) and (s["per_page"], s["remind_hours"]) == (20, 0) and s["webp_quality"] == 85 and s["immich_key"] == "test-immich-key"
 
 
 def test_sharing_from_the_phone_is_set_here(page):
