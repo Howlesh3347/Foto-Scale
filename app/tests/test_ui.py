@@ -95,16 +95,16 @@ def test_queue_cards_show_each_step(page):
     ids = seed(page.ctx_app)
     open_page(page)
     assert steps(page, ids["queued"]) == {"Saving": "now", "Upscale": "todo", "Finish": "todo"}
-    assert steps(page, ids["waiting"]) == {"Saved": "done", "Waiting to upscale": "now", "Finish": "todo"}
+    assert steps(page, ids["waiting"]) == {"Saved": "done", "Waiting to upscale": "now", "Reduce size": "todo", "Finish": "todo"}
     assert steps(page, ids["upscaling"]) == {"Saved": "done", "Upscaling": "now", "Finish": "todo"}
     assert "Cloud render" in card(page, ids["upscaling"]).inner_text()
     assert card(page, ids["waiting"]).locator(".fs-pill", has_text="Upscale and reduce size").count() == 1
     view(page, "finished")
-    assert steps(page, ids["finished"]) == {"Read": "done", "Finished": "done"}
+    assert steps(page, ids["finished"]) == {"Read": "done", "Reduced": "done", "Finished": "done"}
     assert steps(page, ids["save"]) == {"Saved": "done"}
     assert card(page, ids["finished"]).locator(".fs-pill", has_text="Artwork").count() == 1
     view(page, "failed")
-    assert steps(page, ids["failed"]) == {"Saved": "done", "Not upscaled": "bad", "Finish": "todo"}
+    assert steps(page, ids["failed"]) == {"Saved": "done", "Not upscaled": "bad", "Reduce size": "todo", "Finish": "todo"}
     assert "did not take" in card(page, ids["failed"]).inner_text()
 
 
@@ -120,8 +120,12 @@ def test_only_the_current_step_pulses_and_never_jumps(page):
     assert card(page, ids["waiting"]).evaluate("e => e.same") is True
     page.ctx_app.jobs.update(ids["waiting"], state="upscaled")
     page.evaluate("window.FotoScale.refresh()")
+    page.wait_for_function("() => [...document.querySelectorAll('.fs-step')].some(e => e.textContent === 'Reducing size')")
+    assert steps(page, ids["waiting"]) == {"Saved": "done", "Upscaled": "done", "Reducing size": "now", "Finish": "todo"}
+    page.ctx_app.jobs.update(ids["waiting"], reduced_mb=3)
+    page.evaluate("window.FotoScale.refresh()")
     page.wait_for_function("() => [...document.querySelectorAll('.fs-step')].some(e => e.textContent === 'Finishing')")
-    assert steps(page, ids["waiting"]) == {"Saved": "done", "Upscaled": "done", "Finishing": "now"}
+    assert steps(page, ids["waiting"]) == {"Saved": "done", "Upscaled": "done", "Reduced to 3.0 MB": "done", "Finishing": "now"}
     page.evaluate("() => scrollTo(0, 0)")
     page.screenshot(path=os.path.join(SHOTS, "steps.png"), animations="disabled")
     page.ctx_app.settings.update({"paused": True})
@@ -155,7 +159,8 @@ def test_queue_cards_show_a_preview(page, tmp_path):
     img.wait_for()
     page.wait_for_function("e => e.complete && e.naturalWidth > 0", arg=img.element_handle())
     box = card.locator("[data-testid=job-thumb]").bounding_box()
-    assert 50 <= box["width"] <= 70 and abs(box["width"] - box["height"]) < 1
+    empty = page.locator('[data-job="%d"] [data-testid=job-thumb]' % ids["save"]).bounding_box()
+    assert (box["width"], box["height"]) == (empty["width"], empty["height"])
     assert img.evaluate("e => e.naturalWidth") == 480
     none = page.locator('[data-job="%d"] [data-testid=job-thumb]' % ids["save"])
     assert none.locator("img").count() == 0 and none.is_visible()         # placeholder keeps the cards lined up
@@ -198,6 +203,27 @@ def test_the_two_at_work_and_those_behind_them(page):
     assert [steps(page, i) for i in ids] == [{"Saved": "done", "Upscaling": "now", "Finish": "todo"}] * 2 + [
         {"Saved": "done", "In Gigapixel's queue": "next", "Finish": "todo"}] * 2
     assert [j["id"] for j in __import__("requests").get(page.base + "/api/pc").json()["taken"]] == ids
+
+
+@pytest.mark.parametrize("w,h", [(300, 900), (900, 300), (400, 600), (600, 400), (500, 500)])
+@pytest.mark.parametrize("wide", [1280, 390])
+def test_the_whole_picture_is_in_the_thumbnail(page, tmp_path, w, h, wide):
+    from fotoscale import imaging
+    from PIL import Image
+    ctx = page.ctx_app
+    jid = ctx.jobs.add(mode="save", filename="a.png", state="finished", width=w, height=h)
+    Image.new("RGB", (w, h), (200, 80, 80)).save(tmp_path / "a.png")
+    imaging.thumbnail(str(tmp_path / "a.png"), ctx.pipeline.thumb_path(jid))
+    page.set_viewport_size({"width": wide, "height": 900})
+    open_page(page)
+    page.get_by_role("tab", name="Finished").click()
+    img = page.locator('[data-job="%d"] [data-testid=job-thumb] img' % jid)
+    img.wait_for()
+    page.wait_for_function("i => i.naturalWidth > 0", arg=img.element_handle())
+    b, box = img.bounding_box(), page.locator('[data-job="%d"] [data-testid=job-thumb]' % jid).bounding_box()
+    assert abs(b["width"] / b["height"] - w / h) < .06, b
+    assert b["width"] <= box["width"] + .5 and b["height"] <= box["height"] + .5
+    assert max(b["width"] / box["width"], b["height"] / box["height"]) > .95, "as large as fits"
 
 
 def test_pages_of_the_queue(page):
