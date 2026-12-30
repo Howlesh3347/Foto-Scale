@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -18,8 +19,8 @@ COLUMNS = {
     "updated": "REAL", "finished": "REAL", "model": "TEXT",
     # more albums for the result (ids, comma between them), and whether the original goes to the trash
     "more_albums": "TEXT", "drop_original": "INTEGER DEFAULT 0",
-    # the finished file, once it is made smaller
-    "reduced_mb": "REAL",
+    # the file before and after it is made smaller
+    "reduced_from_mb": "REAL", "reduced_mb": "REAL",
 }
 
 
@@ -44,6 +45,13 @@ class Jobs:
             self.conn.execute("UPDATE jobs SET mode='upscale_reduce' WHERE mode='process'")
             self.conn.execute("UPDATE jobs SET mode='save' WHERE mode='send'")
             self.conn.execute("UPDATE jobs SET state='waiting' WHERE state IN ('downloaded', 'downscaled')")
+            # 0.6.4: both sizes of pictures from before, which were only in what happened to them
+            if have and "reduced_from_mb" not in have:
+                for r in self.conn.execute("SELECT job, text FROM events WHERE text LIKE 'Reduced from %' ORDER BY id").fetchall():
+                    sizes = re.fullmatch(r"Reduced from ([\d.]+) to ([\d.]+) MB", r["text"])
+                    if sizes:
+                        self.conn.execute("UPDATE jobs SET reduced_from_mb=?, reduced_mb=? WHERE id=? AND state='finished'",
+                                          (float(sizes[1]), float(sizes[2]), r["job"]))
             self.conn.commit()
 
     def add(self, **f):

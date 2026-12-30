@@ -62,7 +62,7 @@
       : j.state === "upscaled" && !j.reduced_mb && names.indexOf("reduce") > 0 ? names.indexOf("reduce") : Math.max(0, names.indexOf(AT[j.state]));
     var steps = names.map(function (n, i) {
       var is = i < at ? "done" : i > at ? "todo" : failed ? "bad" : "now";
-      var small = n === "reduce" && is === "done" ? (j.reduced_mb ? "Reduced to " + j.reduced_mb.toFixed(1) + " MB" : /^Already small/.test(j.note || "") ? "Already small" : "") : "";
+      var small = n === "reduce" && is === "done" ? (j.reduced_mb ? "Reduced " + (j.reduced_from_mb ? "from " + j.reduced_from_mb.toFixed(1) + " MB " : "") + "to " + j.reduced_mb.toFixed(1) + " MB" : /^Already small/.test(j.note || "") ? "Already small" : "") : "";
       return el("span", { class: "fs-step is-" + (is === "now" && j.queued_there ? "next" : is), "data-step": n, text: small ? small : is === "now" && j.queued_there ? "In Gigapixel's queue" : is === "now" && j.state === "waiting" ? STEP[n].wait : STEP[n][is] });
     });
     var note = j.state === "failed" ? (j.error || "Failed") : (j.error ? "Retrying: " + j.error : (j.note || ""));
