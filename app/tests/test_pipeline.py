@@ -311,8 +311,9 @@ def test_results_stay_below_the_megapixels_you_chose(ctx, immich, tmp_path):
     ctx.settings.update({"max_megapixels": 20})
     ctx.jobs.update(jid, factor=6)
     assert gigapixel(ctx, tmp_path)["factor"] == 2.58 and ctx.jobs.get(jid)["state"] == "upscaled"
+    assert ctx.jobs.get(jid)["reduced_mb"] is None
     ctx.pipeline.tick()
-    assert ctx.jobs.get(jid)["state"] == "finished"
+    assert ctx.jobs.get(jid)["state"] == "finished" and ctx.jobs.get(jid)["reduced_mb"] is not None
 
 
 def test_a_picture_that_is_large_already(ctx, immich, tmp_path):

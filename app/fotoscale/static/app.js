@@ -11,9 +11,10 @@
     save: { todo: "Save", now: "Saving", done: "Saved", bad: "Not saved" },
     read: { todo: "Read", now: "Reading", done: "Read", bad: "Not read" },
     upscale: { todo: "Upscale", wait: "Waiting to upscale", now: "Upscaling", done: "Upscaled", bad: "Not upscaled" },
+    reduce: { todo: "Reduce size", now: "Reducing size", done: "Reduced", bad: "Not reduced" },
     finish: { todo: "Finish", now: "Finishing", done: "Finished", bad: "Not finished" }
   };
-  var STEPS = { save: ["save"], upscale: ["save", "upscale", "finish"], upscale_reduce: ["save", "upscale", "finish"], reduce: ["read", "finish"] };
+  var STEPS = { save: ["save"], upscale: ["save", "upscale", "finish"], upscale_reduce: ["save", "upscale", "reduce", "finish"], reduce: ["read", "reduce", "finish"] };
   var AT = { queued: "save", waiting: "upscale", upscaling: "upscale", upscaled: "finish" };
   var MODE = { save: "Save", upscale: "Upscale", upscale_reduce: "Upscale and reduce size", reduce: "Reduce size" };
   var VIEWS = [["todo", "To do"], ["finished", "Finished"], ["failed", "Failed"]];
@@ -57,10 +58,12 @@
   function jobCard(j) {
     var names = STEPS[j.mode] || STEPS.save, failed = j.state === "failed";
     // a failed job stopped at its first step (never read), at Gigapixel, or while finishing
-    var at = failed ? (!j.width ? 0 : 1) : j.state === "finished" ? names.length : Math.max(0, names.indexOf(AT[j.state]));
+    var at = failed ? (!j.width ? 0 : j.reduced_mb ? names.indexOf("finish") : 1) : j.state === "finished" ? names.length
+      : j.state === "upscaled" && !j.reduced_mb && names.indexOf("reduce") > 0 ? names.indexOf("reduce") : Math.max(0, names.indexOf(AT[j.state]));
     var steps = names.map(function (n, i) {
       var is = i < at ? "done" : i > at ? "todo" : failed ? "bad" : "now";
-      return el("span", { class: "fs-step is-" + (is === "now" && j.queued_there ? "next" : is), "data-step": n, text: is === "now" && j.queued_there ? "In Gigapixel's queue" : is === "now" && j.state === "waiting" ? STEP[n].wait : STEP[n][is] });
+      var small = n === "reduce" && is === "done" ? (j.reduced_mb ? "Reduced to " + j.reduced_mb.toFixed(1) + " MB" : /^Already small/.test(j.note || "") ? "Already small" : "") : "";
+      return el("span", { class: "fs-step is-" + (is === "now" && j.queued_there ? "next" : is), "data-step": n, text: small ? small : is === "now" && j.queued_there ? "In Gigapixel's queue" : is === "now" && j.state === "waiting" ? STEP[n].wait : STEP[n][is] });
     });
     var note = j.state === "failed" ? (j.error || "Failed") : (j.error ? "Retrying: " + j.error : (j.note || ""));
     var actions = el("div", { class: "fs-job-actions" }, [

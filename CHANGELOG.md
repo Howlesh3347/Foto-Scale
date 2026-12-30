@@ -2,6 +2,10 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.6.3 — 2026-12-30 — Whole thumbnails
+- The queue shows the whole picture, upright or wide, instead of a square cut out of its middle.
+- Reducing the size is a step of its own, and says how small the file became.
+
 ## 0.6.2 — 2026-12-30 — Never the wrong picture
 - A result from the PC is only taken when it shows the same picture as the original, not only when its size fits.
 

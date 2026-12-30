@@ -18,6 +18,8 @@ COLUMNS = {
     "updated": "REAL", "finished": "REAL", "model": "TEXT",
     # more albums for the result (ids, comma between them), and whether the original goes to the trash
     "more_albums": "TEXT", "drop_original": "INTEGER DEFAULT 0",
+    # the finished file, once it is made smaller
+    "reduced_mb": "REAL",
 }
 
 
