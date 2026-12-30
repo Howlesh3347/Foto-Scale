@@ -100,7 +100,12 @@ class Jobs:
             page = min(max(1, page), pages)
             rows = self.conn.execute("SELECT * FROM jobs WHERE state IN (%s) ORDER BY %s LIMIT ? OFFSET ?" % (marks, order),
                                      states + [per, (page - 1) * per])
-            return [dict(r) for r in rows], page, pages
+            jobs = [dict(r) for r in rows]
+            # Topaz works on two at once, in the order they came in.
+            at_work = {r[0] for r in self.conn.execute("SELECT id FROM jobs WHERE state='upscaling' ORDER BY id LIMIT 2")}
+        for j in jobs:
+            j["queued_there"] = j["state"] == "upscaling" and j["id"] not in at_work
+        return jobs, page, pages
 
     def last_progress(self):
         """When upscaling last got anywhere, or a picture came in for it."""

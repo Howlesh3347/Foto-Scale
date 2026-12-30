@@ -192,6 +192,14 @@ def test_counts(page):
     assert not page.get_by_test_id("counts").is_visible()
 
 
+def test_the_two_at_work_and_those_behind_them(page):
+    ids = [page.ctx_app.jobs.add(mode="upscale", filename="g%d.png" % i, state="upscaling", width=10) for i in range(4)]
+    open_page(page)
+    assert [steps(page, i) for i in ids] == [{"Saved": "done", "Upscaling": "now", "Finish": "todo"}] * 2 + [
+        {"Saved": "done", "In Gigapixel's queue": "next", "Finish": "todo"}] * 2
+    assert [j["id"] for j in __import__("requests").get(page.base + "/api/pc").json()["taken"]] == ids
+
+
 def test_pages_of_the_queue(page):
     """What is worked on first, then the rest in the order Gigapixel gets it, a page at a time."""
     ctx = page.ctx_app

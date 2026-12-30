@@ -2,6 +2,10 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.6.1 — 2026-12-30 — What Gigapixel works on
+- With the whole queue in Gigapixel, the two pictures that Topaz works on say "Upscaling" and the others "In Gigapixel's
+  queue".
+
 ## 0.6.0 — 2026-12-30 — Pages, and nothing gets lost
 - The queue has three lists: To do, Finished and Failed, each in pages with buttons above and below. Pictures per page is
   a setting (50). To do shows what is worked on first, then the rest in the order Gigapixel gets it.
