@@ -314,6 +314,20 @@ def test_results_stay_below_the_megapixels_you_chose(ctx, immich, tmp_path):
     assert ctx.jobs.get(jid)["reduced_mb"] is None
     ctx.pipeline.tick()
     assert ctx.jobs.get(jid)["state"] == "finished" and ctx.jobs.get(jid)["reduced_mb"] is not None
+    assert ctx.jobs.get(jid)["reduced_from_mb"] >= ctx.jobs.get(jid)["reduced_mb"]
+
+
+def test_pictures_from_before_get_both_sizes(tmp_path):
+    from fotoscale.db import Jobs
+    jobs = Jobs(str(tmp_path))
+    jid, other = jobs.add(mode="upscale_reduce", state="finished"), jobs.add(mode="save", state="finished")
+    jobs.event(jid, "Reduced from 88.9 to 3.0 MB")
+    jobs.conn.execute("ALTER TABLE jobs DROP COLUMN reduced_from_mb")
+    jobs.conn.commit()
+    jobs.conn.close()
+    jobs = Jobs(str(tmp_path))
+    assert (jobs.get(jid)["reduced_from_mb"], jobs.get(jid)["reduced_mb"]) == (88.9, 3.0)
+    assert jobs.get(other)["reduced_from_mb"] is None
 
 
 def test_a_picture_that_is_large_already(ctx, immich, tmp_path):

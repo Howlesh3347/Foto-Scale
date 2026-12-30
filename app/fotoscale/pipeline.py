@@ -323,7 +323,7 @@ class Pipeline:
         if os.path.exists(original) and not imaging.same_picture(original, path):
             raise ValueError("this is a different picture")
         os.replace(path, os.path.join(self.dir_for(job), "upscaled"))
-        self.jobs.update(jid, state="upscaled", note="", error="", attempts=0, reduced_mb=None)
+        self.jobs.update(jid, state="upscaled", note="", error="", attempts=0, reduced_from_mb=None, reduced_mb=None)
         self.jobs.event(jid, "Upscaled to %dx%d" % (info["w"], info["h"]))
         self.wake.set()
 
@@ -400,7 +400,7 @@ class Pipeline:
                 self.jobs.event(job["id"], "A reduced file would not be smaller")
                 self.place(im, s, job, [job["orig_asset"]])
                 return self.cleanup(job)
-            self.jobs.update(job["id"], reduced_mb=round(after / 1e6, 1))
+            self.jobs.update(job["id"], reduced_from_mb=round(before / 1e6, 1), reduced_mb=round(after / 1e6, 1))
             self.jobs.event(job["id"], "Reduced from %.1f to %.1f MB" % (before / 1e6, after / 1e6))
         up = im.upload(out, "fotoscale-%d-final" % job["id"], job.get("taken") or now_iso(),
                        filename=os.path.basename(out))

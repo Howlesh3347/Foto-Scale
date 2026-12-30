@@ -122,10 +122,10 @@ def test_only_the_current_step_pulses_and_never_jumps(page):
     page.evaluate("window.FotoScale.refresh()")
     page.wait_for_function("() => [...document.querySelectorAll('.fs-step')].some(e => e.textContent === 'Reducing size')")
     assert steps(page, ids["waiting"]) == {"Saved": "done", "Upscaled": "done", "Reducing size": "now", "Finish": "todo"}
-    page.ctx_app.jobs.update(ids["waiting"], reduced_mb=3)
+    page.ctx_app.jobs.update(ids["waiting"], reduced_from_mb=88.94, reduced_mb=3)
     page.evaluate("window.FotoScale.refresh()")
     page.wait_for_function("() => [...document.querySelectorAll('.fs-step')].some(e => e.textContent === 'Finishing')")
-    assert steps(page, ids["waiting"]) == {"Saved": "done", "Upscaled": "done", "Reduced to 3.0 MB": "done", "Finishing": "now"}
+    assert steps(page, ids["waiting"]) == {"Saved": "done", "Upscaled": "done", "Reduced from 88.9 MB to 3.0 MB": "done", "Finishing": "now"}
     page.evaluate("() => scrollTo(0, 0)")
     page.screenshot(path=os.path.join(SHOTS, "steps.png"), animations="disabled")
     page.ctx_app.settings.update({"paused": True})
