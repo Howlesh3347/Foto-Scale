@@ -2,6 +2,9 @@
 
 Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
 
+## 0.6.2 — 2026-12-30 — Never the wrong picture
+- A result from the PC is only taken when it shows the same picture as the original, not only when its size fits.
+
 ## 0.6.1 — 2026-12-30 — What Gigapixel works on
 - With the whole queue in Gigapixel, the two pictures that Topaz works on say "Upscaling" and the others "In Gigapixel's
   queue".
