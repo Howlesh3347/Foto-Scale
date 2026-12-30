@@ -103,9 +103,10 @@ class Jobs:
             return [dict(r) for r in rows], page, pages
 
     def last_progress(self):
-        """When upscaling last got anywhere."""
+        """When upscaling last got anywhere, or a picture came in for it."""
         with self.lock:
-            return self.conn.execute("SELECT MAX(updated) FROM jobs WHERE state IN ('upscaling', 'upscaled', 'finished') "
+            return self.conn.execute("SELECT MAX(CASE state WHEN 'waiting' THEN created ELSE updated END) FROM jobs "
+                                     "WHERE state IN ('waiting', 'upscaling', 'upscaled', 'finished') "
                                      "AND mode LIKE 'upscale%'").fetchone()[0] or 0
 
     def queue(self, finished=60):

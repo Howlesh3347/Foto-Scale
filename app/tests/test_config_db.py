@@ -140,9 +140,12 @@ def test_the_queue_shows_everything_that_is_still_to_do(ctx):
 
 def test_last_progress_counts_upscaling_only(ctx):
     j = ctx.jobs
-    assert j.last_progress() == 0
     j.add(mode="save", state="finished")
-    waits = j.add(mode="upscale", state="waiting")
     assert j.last_progress() == 0
+    waits = j.add(mode="upscale", state="waiting")
+    came = j.last_progress()
+    assert came == j.get(waits)["created"]
+    j.update(waits, note="only a note")
+    assert j.last_progress() == came
     j.update(waits, state="upscaling")
-    assert j.last_progress() > 0
+    assert j.last_progress() > came
