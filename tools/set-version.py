@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Set Foto Scale's version everywhere it appears: python3 tools/set-version.py 0.2.0"""
+"""Set the version everywhere it appears: python3 tools/set-version.py 0.2.0"""
 import re
 import sys
 from pathlib import Path
@@ -9,7 +9,7 @@ v = sys.argv[1] if len(sys.argv) > 1 else ""
 if not re.fullmatch(r"\d+\.\d+\.\d+", v):
     sys.exit("usage: set-version.py X.Y.Z")
 edits = [
-    (ROOT / "app/fotoscale/__init__.py", r'VERSION = "[^"]+"', 'VERSION = "%s"' % v),
+    (ROOT / "app/photos_worker/__init__.py", r'VERSION = "[^"]+"', 'VERSION = "%s"' % v),
     (ROOT / "app/extension/manifest.json", r'"version": "[^"]+"', '"version": "%s"' % v),
 ]
 for path, pat, rep in edits:

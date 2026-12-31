@@ -24,7 +24,7 @@ def fs(tmp_path, monkeypatch):
     spec = importlib.util.spec_from_file_location("firefox_sign", os.path.join(ROOT, "tools", "firefox-sign.py"))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    monkeypatch.setattr(m, "OUT", str(tmp_path / "out" / "foto-scale-firefox.xpi"))
+    monkeypatch.setattr(m, "OUT", str(tmp_path / "out" / "harrbor-photos-firefox.xpi"))
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ["PATH"])
@@ -63,7 +63,7 @@ def test_jwt_is_what_mozilla_checks(fs):
 def test_what_mozilla_gets_has_empty_settings(fs, tmp_path):
     d = fs.source_dir(str(tmp_path))
     assert json.load(open(os.path.join(d, "config.json"))) == {}
-    for f in ("manifest.json", "background.js", "connect.js", "options.html", "icons/128.png"):
+    for f in ("manifest.json", "background.js", "options.html", "icons/128.png"):
         assert os.path.exists(os.path.join(d, f)), f
 
 
@@ -72,7 +72,7 @@ def test_uses_the_copy_already_in_the_release(fs, monkeypatch, tmp_path):
     monkeypatch.setenv("AMO_JWT_SECRET", "s3cret")
     keep = fake_signed_xpi(str(tmp_path / "kept.xpi"))
     tool(fs, "gh", 'case "$1 $2" in "release download") for a; do last=$a; done; '
-                   'd=$(echo "$*" | sed "s/.*--dir \\([^ ]*\\).*/\\1/"); cp %s "$d/foto-scale-firefox-x.xpi";; esac' % keep)
+                   'd=$(echo "$*" | sed "s/.*--dir \\([^ ]*\\).*/\\1/"); cp %s "$d/harrbor-photos-firefox-x.xpi";; esac' % keep)
     tool(fs, "npx", "exit 9")
     assert fs.main() == 0
     assert open(fs.OUT, "rb").read() == open(keep, "rb").read()
@@ -92,7 +92,7 @@ def test_signs_with_web_ext_unlisted_and_keeps_it(fs, monkeypatch, tmp_path):
     assert "web-ext@8 sign" in npx and "--channel unlisted" in npx and "--api-key user:1:2" in npx
     v = manifest()["version"]
     assert any(x.startswith("gh release create firefox-v%s" % v) for x in c)
-    assert any(x.startswith("gh release upload firefox-v%s" % v) and x.endswith("foto-scale-firefox-%s.xpi --clobber" % v)
+    assert any(x.startswith("gh release upload firefox-v%s" % v) and x.endswith("harrbor-photos-firefox-%s.xpi --clobber" % v)
                for x in c)
 
 

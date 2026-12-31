@@ -1,8 +1,6 @@
-"""The web page and API.
+"""The API.
 
-Behind the Harrbor sign-in:  /  /api/*
-For Harrbor on the PC, through Harrbor's own server: /api/pc*
-With a Foto Scale token instead (browser extension, phone share sheet; let through by harrbor-routes.yml in the Harrbor repo):
+Only Harrbor's own server reaches this, and it checks who asks. With the token of the browser extension instead:
   /api/ext/ping  /api/ext/albums  /api/ext/capture  /api/ext/jobs  /api/ext/jobs/<id>/thumb
 """
 
@@ -14,37 +12,34 @@ from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.responses import FileResponse, Response, JSONResponse, PlainTextResponse
-from starlette.routing import Mount, Route
-from starlette.staticfiles import StaticFiles
+from starlette.routing import Route
 
 from . import VERSION
-from .config import (CHOICES, FACTORS, MODELS, MODES, OLD_MODES, ORDERS, OUTPUT_FORMATS, SHARE, SettingsError,
-                     album_label)
+from .config import (CHOICES, FACTORS, MODELS, MODES, OLD_MODES, OUTPUT_FORMATS, SHARE, SettingsError)
 from .db import ACTIVE, STATES, to_json
-from .immich import ImmichError
+from .library import LibraryError
 from .pipeline import safe_name
 
-STATIC = os.path.join(os.path.dirname(__file__), "static")
 # 0.2.0: the browser extension (Chrome, Edge, Firefox), next to the app in the image (/app/extension)
-EXTENSION = os.environ.get("FOTOSCALE_EXTENSION") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extension")
+EXTENSION = os.environ.get("PHOTOS_WORKER_EXTENSION") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extension")
 
 
 # 0.2.1: Mozilla's signed copy for Firefox, put next to the app by the release build (empty settings: you connect it
 # from the Devices page). Signed files cannot be changed, so it is served exactly as it is.
-EXTENSION_SIGNED = os.environ.get("FOTOSCALE_EXTENSION_SIGNED") or os.path.join(os.path.dirname(EXTENSION), "extension-signed")
+EXTENSION_SIGNED = os.environ.get("PHOTOS_WORKER_EXTENSION_SIGNED") or os.path.join(os.path.dirname(EXTENSION), "extension-signed")
 
 
 def signed_firefox():
-    f = os.path.join(EXTENSION_SIGNED, "foto-scale-firefox.xpi")
+    f = os.path.join(EXTENSION_SIGNED, "harrbor-photos-firefox.xpi")
     return f if os.path.isfile(f) and os.path.getsize(f) > 0 else None
 
 
 def extension_zip(kind, address, token):
-    """The extension as a download, set up for this Foto Scale (address and token in config.json).
+    """The extension as a download, set up for your server (address and token in config.json).
     chrome: a .zip holding one folder, for "Load unpacked" in Chrome and Edge. firefox: an .xpi (manifest at the top)."""
     import io, json, zipfile
     buf = io.BytesIO()
-    top = "foto-scale-extension/" if kind == "chrome" else ""
+    top = "harrbor-photos-extension/" if kind == "chrome" else ""
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for root, dirs, files in os.walk(EXTENSION):
             dirs.sort()
@@ -70,13 +65,13 @@ def create_app(ctx):
     def get_albums(force=False):
         if force or time.time() - albums_cache["at"] > 60:
             try:
-                albums_cache.update(list=ctx.pipeline.immich().albums(), error="", at=time.time())
-            except ImmichError as e:
+                albums_cache.update(list=ctx.pipeline.library.albums(), error="", at=time.time())
+            except LibraryError as e:
                 albums_cache.update(error=str(e), at=time.time())
         return albums_cache
 
     def token_ok(request):
-        tok = request.headers.get("x-foto-scale-token") or request.query_params.get("token") or ""
+        tok = request.headers.get("x-harrbor-token") or request.headers.get("x-foto-scale-token") or request.query_params.get("token") or ""
         return bool(tok) and hmac.compare_digest(tok, ctx.settings.get("capture_token"))
 
     async def new_job(request, mode, album_id, filename, url, page_url, data=None):
@@ -123,7 +118,7 @@ def create_app(ctx):
     async def ext_ping(request):
         if not token_ok(request):
             return err("wrong or missing token", 401)
-        return JSONResponse({"ok": True, "app": "Foto Scale", "version": VERSION})
+        return JSONResponse({"ok": True, "app": "Harrbor Photos", "version": VERSION})
 
     async def ext_albums(request):
         if not token_ok(request):
@@ -147,10 +142,10 @@ def create_app(ctx):
 
     def has_thumb(j):
         return os.path.exists(ctx.pipeline.thumb_path(j["id"])) or bool(
-            (j.get("final_asset") or j.get("orig_asset")) and ctx.settings.get("immich_key"))
+            j.get("final_asset") or j.get("orig_asset"))
 
     def thumb_file(j):
-        """The job's preview: kept from when it came in, else made once from Immich's own preview (pictures from
+        """The job's preview: kept from when it came in, else made once from the one in Photos (pictures from
         before 0.2.6), else None."""
         path = ctx.pipeline.thumb_path(j["id"])
         if os.path.exists(path):
@@ -159,7 +154,7 @@ def create_app(ctx):
             if not aid:
                 continue
             try:
-                raw = ctx.pipeline.immich().thumbnail(aid)
+                raw = ctx.pipeline.library.thumbnail(aid)
                 tmp = path + ".src"
                 with open(tmp, "wb") as f:
                     f.write(raw)
@@ -169,7 +164,7 @@ def create_app(ctx):
                     os.remove(tmp)
                 if ok:
                     return path
-            except ImmichError:
+            except LibraryError:
                 continue
         return None
 
@@ -203,10 +198,7 @@ def create_app(ctx):
     async def job_thumb(request):
         return await send_thumb(int(request.path_params["jid"]))
 
-    # -- page routes (Harrbor sign-in)
-    async def index(request):
-        return FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-cache"})
-
+    # -- for Harrbor's server
     async def health(request):
         return JSONResponse({"ok": True, "version": VERSION})
 
@@ -224,7 +216,6 @@ def create_app(ctx):
             "version": VERSION, "counts": ctx.jobs.counts(), "states": STATES, "active": ACTIVE,
             "jobs": [dict(to_json(j), thumb=has_thumb(j)) for j in jobs],
             "pc": {"seen": ctx.pipeline.pc_seen, "problem": ctx.pipeline.pc_problem}, "paused": s["paused"],
-            "immich_ready": bool(ctx.settings.get("immich_key")),
         })
 
     async def job_detail(request):
@@ -250,8 +241,8 @@ def create_app(ctx):
                 back = "upscaled"
             elif j.get("factor") and os.path.exists(os.path.join(d, "original")):
                 back = "waiting"
-            else:                            # read it back from Immich
-                ctx.jobs.update(jid, in_immich=1)
+            else:                            # read it back from Photos
+                ctx.jobs.update(jid, in_library=1)
         ctx.jobs.update(jid, state=back, attempts=0, error="", next_try=0)
         ctx.jobs.event(jid, "Retry from: " + back)
         ctx.pipeline.wake.set()
@@ -262,11 +253,6 @@ def create_app(ctx):
         j = ctx.jobs.get(jid)
         if not j:
             return err("no such job", 404)
-        if j.get("orig_asset") and ctx.pipeline.tag_state(j):
-            try:                                 # it no longer waits in Immich either
-                await run_in_threadpool(lambda: ctx.pipeline.set_tag(ctx.pipeline.immich(), j, j["orig_asset"], None, "waiting"))
-            except ImmichError:
-                pass
         ctx.pipeline.cleanup(j)
         ctx.pipeline.drop_thumb(jid)
         ctx.jobs.delete(jid)
@@ -293,20 +279,9 @@ def create_app(ctx):
         ctx.pipeline.wake.set()
         return JSONResponse({"ok": True, "settings": ctx.settings.public()})
 
-    async def settings_token(request):
-        return JSONResponse({"ok": True, "token": ctx.settings.new_token()})
-
     async def albums(request):
         a = get_albums(force=request.query_params.get("refresh") == "1")
         return JSONResponse({"albums": a["list"], "error": a["error"] or None})
-
-    async def immich_test(request):
-        try:
-            ctx.pipeline.immich().ping()
-            n = len(get_albums(force=True)["list"])
-        except ImmichError as e:
-            return JSONResponse({"ok": False, "error": str(e)})
-        return JSONResponse({"ok": True, "albums": n})
 
     async def choices(request):
         s = ctx.settings.get()
@@ -314,40 +289,18 @@ def create_app(ctx):
                              # What the phone does without asking; None when it should ask.
                              "direct": None if s["share_ask"] else {"choice": s["share_mode"], "album": s["share_album"]}})
 
-    # -- tags in Immich that name an album. They live in Immich only, so both sides always show the same.
-    def list_album_tags():
-        root = ctx.settings.get("tag_root")
-        out = []
-        for full, tid in sorted(ctx.pipeline.immich().all_tags().items(), key=lambda t: t[0].lower()):
-            for label, mode in ORDERS.items():
-                below = "%s/%s/" % (root, label)
-                if full.startswith(below):
-                    out.append({"id": tid, "mode": mode, "album": full[len(below):], "tag": full})
-        return out
+    async def orders(request):
+        """{"pictures": [{"id", "name"}], "mode", "album": {"id", "name"}, "drop_original"}: work on pictures in Photos."""
+        b = await request.json()
+        if b.get("mode") not in MODES or b["mode"] == "save" or not b.get("pictures"):
+            return err("choose pictures and what to do")
+        taken = await run_in_threadpool(ctx.pipeline.order, b["pictures"], b["mode"], b.get("album"), b.get("drop_original"))
+        return JSONResponse({"taken": taken}, status_code=201)
 
-    async def album_tags(request):
-        try:
-            if request.method == "POST":
-                b = await request.json()
-                label = next((k for k, v in ORDERS.items() if v == b.get("mode")), None)
-                album = next((a for a in get_albums(force=True)["list"] if a["id"] == b.get("album")), None)
-                if not label or not album:
-                    return err("choose what to do and an album")
-                name = "%s/%s/%s" % (ctx.settings.get("tag_root"), label, album_label(album["name"]))
-                await run_in_threadpool(lambda: ctx.pipeline.immich().tag_id(name))
-                ctx.jobs.keep_album_tag(album["id"], b["mode"], album_label(album["name"]))
-            elif request.method == "DELETE":
-                tid = request.path_params["tid"]
-                gone = next((t for t in await run_in_threadpool(list_album_tags) if t["id"] == tid), None)
-                if not gone:
-                    return err("no such tag", 404)
-                for t in ctx.jobs.album_tags():      # so it is not made again
-                    if (t["mode"], t["label"]) == (gone["mode"], gone["album"]):
-                        ctx.jobs.keep_album_tag(t["album"], t["mode"], t["label"], removed=1)
-                await run_in_threadpool(lambda: ctx.pipeline.immich().delete_tag(tid))
-            return JSONResponse({"tags": await run_in_threadpool(list_album_tags)})
-        except ImmichError as e:
-            return err(str(e), 502)
+    async def picture_state(request):
+        """How far the last work on a picture is, asked for by either of the pair."""
+        j = ctx.jobs.work_on(request.path_params["picture"])
+        return JSONResponse({"state": "" if not j else j["state"] if j["state"] in ("finished", "failed") else "waiting"})
 
     # -- Harrbor on the PC, which works Gigapixel
     async def pc_state(request):
@@ -410,7 +363,7 @@ def create_app(ctx):
         if kind not in ("chrome", "firefox"):
             return err("unknown extension", 404)
         if not os.path.exists(os.path.join(EXTENSION, "manifest.json")):
-            return err("the extension is not part of this copy of Foto Scale", 404)
+            return err("the extension is not part of this copy", 404)
         address = (request.query_params.get("address") or "").strip().rstrip("/")
         if not address:
             address = "%s://%s" % (request.headers.get("x-forwarded-proto") or request.url.scheme,
@@ -422,21 +375,17 @@ def create_app(ctx):
                 data = f.read()
         else:
             data = extension_zip(kind, address, ctx.settings.get("capture_token"))
-        name = "foto-scale-%s-%s.%s" % ("chrome-edge" if kind == "chrome" else "firefox", VERSION,
+        name = "harrbor-photos-%s-%s.%s" % ("chrome-edge" if kind == "chrome" else "firefox", VERSION,
                                         "zip" if kind == "chrome" else "xpi")
         # 0.2.3: ?install=1 (desktop Firefox): no "attachment", so Firefox offers to install it instead of saving it
         how = "inline" if kind == "firefox" and request.query_params.get("install") == "1" else "attachment"
         return Response(data, media_type="application/zip" if kind == "chrome" else "application/x-xpinstall",
                         headers={"Content-Disposition": '%s; filename="%s"' % (how, name), "Cache-Control": "no-store"})
 
-    async def extension_info(request):
-        return JSONResponse({"version": VERSION, "firefox_signed": bool(signed_firefox())})
-
     async def capture_token(request):
         return JSONResponse({"token": ctx.settings.get("capture_token")})
 
     routes = [
-        Route("/", index),
         Route("/api/health", health),
         Route("/api/status", status),
         Route("/api/jobs/{jid:int}", job_detail),
@@ -446,27 +395,23 @@ def create_app(ctx):
         Route("/api/upload", upload, methods=["POST"]),
         Route("/api/settings", settings_get),
         Route("/api/settings", settings_put, methods=["PUT"]),
-        Route("/api/settings/token", settings_token, methods=["POST"]),
         Route("/api/settings/token", capture_token),
         Route("/api/albums", albums),
-        Route("/api/immich/test", immich_test, methods=["POST"]),
         Route("/api/choices", choices),
-        Route("/api/album-tags", album_tags, methods=["GET", "POST"]),
-        Route("/api/album-tags/{tid}", album_tags, methods=["DELETE"]),
+        Route("/api/orders", orders, methods=["POST"]),
+        Route("/api/pictures/{picture}", picture_state),
         Route("/api/pc", pc_state),
         Route("/api/pc", pc_note, methods=["POST"]),
         Route("/api/pc/next", pc_next, methods=["POST"]),
         Route("/api/pc/jobs/{jid:int}/picture", pc_picture),
         Route("/api/pc/jobs/{jid:int}", pc_note, methods=["POST"]),
         Route("/api/pc/jobs/{jid:int}/result", pc_result, methods=["PUT"]),
-        Route("/api/extension", extension_info),
         Route("/api/extension/{kind}", extension_download),
         Route("/api/ext/ping", ext_ping),
         Route("/api/ext/albums", ext_albums),
         Route("/api/ext/capture", ext_capture, methods=["POST"]),
         Route("/api/ext/jobs", ext_jobs),
         Route("/api/ext/jobs/{jid:int}/thumb", ext_thumb),
-        Mount("/static", StaticFiles(directory=STATIC), name="static"),
     ]
     app = Starlette(routes=routes, middleware=[Middleware(NoStore)])
     app.state.ctx = ctx

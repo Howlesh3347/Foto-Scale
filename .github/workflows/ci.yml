@@ -23,10 +23,8 @@ jobs:
           pip install -r app/requirements.txt pytest requests pyyaml playwright==1.63.0
           python -m playwright install --with-deps chromium
           # Chrome for Testing for the extension tests (it loads unpacked extensions; branded Chrome no longer does)
-          npx --yes @puppeteer/browsers install chrome@stable --path "$HOME/cft" | tail -1 | awk '{print "FOTOSCALE_EXT_BROWSER="$2}' >> "$GITHUB_ENV"
-      - name: All tests (functions, page, looks, package)
-        env:
-          BASELINE_SET: ci
+          npx --yes @puppeteer/browsers install chrome@stable --path "$HOME/cft" | tail -1 | awk '{print "PHOTOS_WORKER_EXT_BROWSER="$2}' >> "$GITHUB_ENV"
+      - name: All tests
         run: cd app && python -m pytest -q --maxfail=20
       - name: Keep the screenshots
         if: always()
@@ -56,7 +54,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: firefox-signed
-          path: app/extension-signed/foto-scale-firefox.xpi
+          path: app/extension-signed/harrbor-photos-firefox.xpi
           if-no-files-found: ignore
 
   image:
@@ -74,7 +72,7 @@ jobs:
           path: app/extension-signed/
       - name: Version
         id: v
-        run: echo "version=$(python3 -c 'import re;print(re.search(r"VERSION = \"([^\"]+)\"", open("app/fotoscale/__init__.py").read()).group(1))')" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(python3 -c 'import re;print(re.search(r"VERSION = \"([^\"]+)\"", open("app/photos_worker/__init__.py").read()).group(1))')" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -86,13 +84,12 @@ jobs:
         with:
           context: app
           load: true
-          tags: foto-scale:test
+          tags: photos-worker:test
       - name: Smoke test the container
         run: |
-          docker run -d --name fs -p 8765:8765 foto-scale:test
+          docker run -d --name fs -p 8765:8765 photos-worker:test
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:8765/api/health && break; sleep 2; done
           curl -fs http://127.0.0.1:8765/api/health | grep -q '"ok":true'
-          curl -fs http://127.0.0.1:8765/ | grep -q "Foto Scale"
           docker exec fs python3 -c "from PIL import Image; Image.new('RGB', (64, 64), 'red').save('/tmp/t.png')"
           docker exec fs cjpegli /tmp/t.png /tmp/t.jpg
           docker logs fs
@@ -103,5 +100,5 @@ jobs:
           push: true
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           tags: |
-            ghcr.io/howlesh3347/foto-scale:${{ steps.v.outputs.version }}
-            ghcr.io/howlesh3347/foto-scale:latest
+            ghcr.io/howlesh3347/photos-worker:${{ steps.v.outputs.version }}
+            ghcr.io/howlesh3347/photos-worker:latest

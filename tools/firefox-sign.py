@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Mozilla-signed Firefox copy of the Foto Scale extension, for the release build (0.2.1).
+"""Mozilla-signed Firefox copy of the Harrbor Photos extension, for the release build (0.2.1).
 
     python3 tools/firefox-sign.py            (in GitHub Actions; reads AMO_JWT_ISSUER, AMO_JWT_SECRET, GH_TOKEN)
 
-Writes app/extension-signed/foto-scale-firefox.xpi, which the image carries and Foto Scale > Devices offers.
+Writes app/extension-signed/harrbor-photos-firefox.xpi, which the image carries and Harrbor offers.
   1. The GitHub release "firefox-v<version>" already holds it: that copy is used (each version is signed once).
   2. Otherwise Mozilla signs it, unlisted (private to you, not in the public add-ons site, no review wait),
      with web-ext, and it is kept in that release for the next builds.
   3. Mozilla already has this version but the release does not (a run stopped halfway): fetched back from Mozilla.
-Without the two secrets nothing is signed and Foto Scale offers the unsigned file, as before.
-The extension inside has empty settings: you connect it from Foto Scale > Devices (a signed file cannot change)."""
+Without the two secrets nothing is signed and Harrbor offers the unsigned file, as before.
+The extension inside has empty settings: you connect it from Harrbor (a signed file cannot change)."""
 import base64
 import hashlib
 import hmac
@@ -25,7 +25,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXT = os.path.join(ROOT, "app", "extension")
-OUT = os.path.join(ROOT, "app", "extension-signed", "foto-scale-firefox.xpi")
+OUT = os.path.join(ROOT, "app", "extension-signed", "harrbor-photos-firefox.xpi")
 AMO = os.environ.get("AMO_URL", "https://addons.mozilla.org")
 
 
@@ -87,7 +87,7 @@ def gh(*args, check=True):
 
 
 def from_release(tag, tmp):
-    p = gh("release", "download", tag, "--pattern", "foto-scale-firefox-*.xpi", "--dir", tmp, "--clobber", check=False)
+    p = gh("release", "download", tag, "--pattern", "harrbor-photos-firefox-*.xpi", "--dir", tmp, "--clobber", check=False)
     if p.returncode != 0:
         return None
     files = [f for f in os.listdir(tmp) if f.endswith(".xpi")]
@@ -95,12 +95,12 @@ def from_release(tag, tmp):
 
 
 def keep_in_release(tag, version, data, tmp):
-    f = os.path.join(tmp, "foto-scale-firefox-%s.xpi" % version)
+    f = os.path.join(tmp, "harrbor-photos-firefox-%s.xpi" % version)
     with open(f, "wb") as o:
         o.write(data)
     if gh("release", "view", tag, check=False).returncode != 0:
-        gh("release", "create", tag, "--title", "Foto Scale extension %s (Firefox, signed)" % version,
-           "--notes", "Mozilla-signed Firefox copy of the Foto Scale extension %s. Foto Scale > Devices offers it." % version,
+        gh("release", "create", tag, "--title", "Harrbor Photos extension %s (Firefox, signed)" % version,
+           "--notes", "Mozilla-signed Firefox copy of the Harrbor Photos extension %s. Harrbor offers it." % version,
            "--target", os.environ.get("GITHUB_SHA", "main"))
     gh("release", "upload", tag, f, "--clobber")
 
@@ -122,7 +122,7 @@ def main():
     version, guid = m["version"], m["browser_specific_settings"]["gecko"]["id"]
     tag = "firefox-v" + version
     if not issuer or not secret:
-        log("AMO_JWT_ISSUER / AMO_JWT_SECRET not set: no signed Firefox copy (Foto Scale offers the unsigned one)")
+        log("AMO_JWT_ISSUER / AMO_JWT_SECRET not set: no signed Firefox copy (Harrbor offers the unsigned one)")
         return 0
     with tempfile.TemporaryDirectory() as tmp:
         data = from_release(tag, tmp)
