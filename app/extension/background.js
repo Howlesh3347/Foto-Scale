@@ -1,19 +1,19 @@
-/* Foto Scale for Chrome, Edge and Firefox: right-click a picture to send it to Foto Scale on your server.
+/* Harrbor Photos for Chrome, Edge and Firefox: right-click a picture to add it to your Photos.
 
-   Entries in the picture's menu, each with your Immich albums under it ("Library" first, no album):
-     Save to Harrbor                      the picture goes into Immich as it is
+   Entries in the picture's menu, each with your albums under it ("Library" first, no album):
+     Save to Harrbor                      the picture is added as it is
      Upscale with Harrbor                 Gigapixel on your PC upscales it; the full-size file is kept
      Upscale and reduce size with Harrbor the same, saved as a much smaller file
    How the picture travels:
-     X and Pixiv pictures   the link goes to Foto Scale, which fetches the full-size original itself
+     X and Pixiv pictures   the link goes to your server, which fetches the full-size original itself
      anything else          the extension reads the picture in your browser (it works on sites that need your
                             sign-in) and uploads it; if it cannot, the link goes instead
-   It talks only to the Foto Scale address in its settings, with the device token from Foto Scale > Devices. */
+   It talks only to the address in its settings. */
 "use strict";
 
 const B = globalThis.browser || globalThis.chrome;
 const MODES = [["save", "Save to Harrbor"], ["upscale", "Upscale with Harrbor"], ["upscale_reduce", "Upscale and reduce size with Harrbor"]];
-const SERVER_FETCHES = [/(^|\.)twimg\.com$/i, /(^|\.)pximg\.net$/i];   // Foto Scale gets the originals of these itself
+const SERVER_FETCHES = [/(^|\.)twimg\.com$/i, /(^|\.)pximg\.net$/i];   // the server gets the originals of these itself
 const MAX_BYTES = 100 * 1024 * 1024;
 const MAX_ALBUMS = 40;
 const state = { menus: [], last: null };            // what was built and sent last (read by the tests)
@@ -22,11 +22,11 @@ function clean(address) { return String(address || "").trim().replace(/\/+$/, ""
 
 async function settings() {
   const s = await B.storage.local.get(["address", "token", "albums", "albumsAt"]);
-  if (!s.address || !s.token) {                       // the download from Foto Scale comes set up (config.json)
+  if (!s.address || !s.token) {                       // the download from Harrbor comes set up (config.json)
     try {
       const r = await fetch(B.runtime.getURL("config.json"));
       const c = r.ok ? await r.json() : {};
-      const now = await B.storage.local.get(["address", "token"]);   // set meanwhile (you, or Connect)? that wins
+      const now = await B.storage.local.get(["address", "token"]);   // set meanwhile? that wins
       if (c && c.address && c.token && !now.address && !now.token) {
         await B.storage.local.set({ address: c.address, token: c.token });
         s.address = c.address; s.token = c.token;
@@ -38,18 +38,18 @@ async function settings() {
 
 async function api(path, init) {
   const s = await settings();
-  if (!s.address || !s.token) throw new Error("Open the Foto Scale extension's settings and enter the address and token from Foto Scale > Devices.");
+  if (!s.address || !s.token) throw new Error("Open the settings of this extension and enter the connection code from Harrbor: Photos > Automation > settings.");
   let r;
   try {
     r = await fetch(clean(s.address) + path, Object.assign({}, init, {
-      credentials: "omit", headers: Object.assign({}, (init && init.headers) || {}, { "X-Foto-Scale-Token": s.token }) }));
+      credentials: "omit", headers: Object.assign({}, (init && init.headers) || {}, { "X-Harrbor-Token": s.token }) }));
   } catch (e) {
-    throw new Error("Foto Scale is not reachable at " + clean(s.address) + ".");
+    throw new Error("Harrbor is not reachable at " + clean(s.address) + ".");
   }
   let j = null;
   try { j = await r.json(); } catch (e) { /* not JSON */ }
-  if (r.status === 401) throw new Error("Foto Scale did not accept the token. Copy it again from Foto Scale > Devices.");
-  if (!r.ok) throw new Error((j && j.error) || ("Foto Scale answered " + r.status + "."));
+  if (r.status === 401) throw new Error("Harrbor did not accept the connection code. Copy it again from Harrbor: Photos > Automation > settings.");
+  if (!r.ok) throw new Error((j && j.error) || ("Harrbor answered " + r.status + "."));
   return j || {};
 }
 
@@ -168,12 +168,12 @@ async function onMenuClick(info, tab) {
     const r = await capture(mode, album, info.srcUrl || "", info.pageUrl || (tab && tab.url) || "", tab);
     const where = r.albumName ? "album " + r.albumName : "your library";
     await badge("✓", "#2e9e5b");
-    await notify(mode === "save" ? "Sent to Immich" : "Sent to be upscaled",
-      (mode === "save" ? "Foto Scale is putting it in " : "It will be upscaled and put in ") + where + ".");
+    await notify(mode === "save" ? "Sent to Photos" : "Sent to be upscaled",
+      (mode === "save" ? "It is being added to " : "It will be upscaled and put in ") + where + ".");
     return r;
   } catch (e) {
     await badge("!", "#d93a3a");
-    await notify("Foto Scale: not sent", e.message);
+    await notify("Harrbor: not sent", e.message);
     state.last = { error: e.message };
     return state.last;
   }
@@ -187,23 +187,10 @@ B.runtime.onInstalled.addListener(() => {
 if (B.runtime.onStartup) B.runtime.onStartup.addListener(() => { refreshAlbums().catch(() => buildMenus()); });
 B.alarms.onAlarm.addListener(a => { if (a.name === "albums") refreshAlbums().catch(() => {}); });
 B.action.onClicked.addListener(() => { B.runtime.openOptionsPage(); });
-// 0.2.1: Foto Scale's Devices page asks to connect (through connect.js). Nothing is saved until you confirm in the
-// extension's own settings page; the request must come from a page at the address it names.
-async function connectRequest(msg, sender) {
-  const from = sender && (sender.url || (sender.tab && sender.tab.url)) || "";
-  let same = false;
-  try { same = !!from && new URL(from).origin === new URL(msg.address).origin; } catch (e) { same = false; }
-  if (!same || !/^fs_[A-Za-z0-9_-]{8,}$/.test(String(msg.token || ""))) return false;
-  await B.storage.local.set({ pending: { address: new URL(msg.address).origin, token: msg.token, at: Date.now() } });
-  await B.runtime.openOptionsPage();
-  return true;
-}
-
 B.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (msg && msg.type === "connect") { connectRequest(msg, sender).then(ok => reply({ ok }), () => reply({ ok: false })); return true; }
   if (!msg || msg.type !== "refresh") return false;
   refreshAlbums().then(r => reply(Object.assign({ ok: true }, r)), e => reply({ ok: false, error: e.message }));
   return true;                                        // answers later
 });
 
-globalThis.__fotoScale = { connectRequest, settings, refreshAlbums, buildMenus, capture, onMenuClick, fileName, serverFetches, state };
+globalThis.__harrborPhotos = { settings, refreshAlbums, buildMenus, capture, onMenuClick, fileName, serverFetches, state };

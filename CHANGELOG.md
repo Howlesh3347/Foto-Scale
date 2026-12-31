@@ -1,6 +1,9 @@
 # Changelog
 
-Newest first. Every change gets a line; `python3 tools/set-version.py X.Y.Z` keeps all version numbers in step.
+## 0.7.0
+- Is now Harrbor's photos worker: no page and no app of its own, everything shows in Harrbor's Photos.
+- Works with Photos instead of Immich, so it needs no key and no tags. Photos orders the work.
+- The browser extension is called Harrbor Photos, connects with one code and runs nothing inside the pages you open.
 
 ## 0.6.4 — 2026-12-30 — Both sizes
 - The step for the size says both: "Reduced from 88.9 MB to 3.0 MB". Also on pictures that were finished before.

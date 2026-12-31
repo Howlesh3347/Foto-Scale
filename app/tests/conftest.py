@@ -10,9 +10,9 @@ import uvicorn
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from tests.fakes.fake_immich import KEY, FakeImmich  # noqa: E402
+from tests.fakes.fake_photos import TOKEN, FakePhotos  # noqa: E402
 
-BROWSER = os.environ.get("FOTOSCALE_TEST_BROWSER") or ("/usr/bin/google-chrome" if os.path.exists("/usr/bin/google-chrome") else None)
+BROWSER = os.environ.get("PHOTOS_WORKER_TEST_BROWSER") or ("/usr/bin/google-chrome" if os.path.exists("/usr/bin/google-chrome") else None)
 
 
 def free_port():
@@ -48,8 +48,8 @@ class Server:
 
 
 @pytest.fixture
-def immich():
-    fake = FakeImmich()
+def photos():
+    fake = FakePhotos()
     with Server(fake.app()) as srv:
         fake.url = srv.url
         yield fake
@@ -62,17 +62,18 @@ def data_dir(tmp_path):
     return str(d)
 
 
-def make_ctx(data_dir, immich_url=None):
-    from fotoscale.__main__ import Context
-    ctx = Context(data_dir)
-    if immich_url:
-        ctx.settings.update({"immich_url": immich_url, "immich_key": KEY})
-    return ctx
+def make_ctx(data_dir, url):
+    from photos_worker.__main__ import Context
+    from photos_worker.library import Library
+    token = os.path.join(data_dir, "token")
+    with open(token, "w") as f:
+        f.write(TOKEN + "\n")
+    return Context(data_dir, Library(url, token))
 
 
 @pytest.fixture
-def ctx(data_dir, immich):
-    c = make_ctx(data_dir, immich.url)
+def ctx(data_dir, photos):
+    c = make_ctx(data_dir, photos.url)
     yield c
     c.pipeline.stop()
     c.jobs.close()
@@ -80,7 +81,7 @@ def ctx(data_dir, immich):
 
 @pytest.fixture
 def app_server(ctx):
-    from fotoscale.server import create_app
+    from photos_worker.server import create_app
     with Server(create_app(ctx)) as srv:
         srv.ctx = ctx
         yield srv

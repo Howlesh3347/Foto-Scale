@@ -15,10 +15,10 @@ COLUMNS = {
     "mode": "TEXT", "album_id": "TEXT", "album_name": "TEXT", "source_url": "TEXT", "page_url": "TEXT",
     "filename": "TEXT", "state": "TEXT", "note": "TEXT", "error": "TEXT", "attempts": "INTEGER DEFAULT 0",
     "next_try": "REAL DEFAULT 0", "orig_asset": "TEXT", "final_asset": "TEXT", "width": "INTEGER",
-    "height": "INTEGER", "factor": "INTEGER", "in_immich": "INTEGER DEFAULT 0", "fmt": "TEXT", "alpha": "INTEGER DEFAULT 0", "taken": "TEXT", "created": "REAL",
+    "height": "INTEGER", "factor": "INTEGER", "in_library": "INTEGER DEFAULT 0", "fmt": "TEXT", "alpha": "INTEGER DEFAULT 0", "created": "REAL",
     "updated": "REAL", "finished": "REAL", "model": "TEXT",
-    # more albums for the result (ids, comma between them), and whether the original goes to the trash
-    "more_albums": "TEXT", "drop_original": "INTEGER DEFAULT 0",
+    # whether the original goes to the trash
+    "drop_original": "INTEGER DEFAULT 0",
     # the file before and after it is made smaller
     "reduced_from_mb": "REAL", "reduced_mb": "REAL",
 }
@@ -33,14 +33,15 @@ class Jobs:
         with self.lock:
             self.conn.execute("CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT)")
             have = {r[1] for r in self.conn.execute("PRAGMA table_info(jobs)")}
+            if "in_immich" in have:                   # 0.7.0
+                self.conn.execute("ALTER TABLE jobs RENAME COLUMN in_immich TO in_library")
+                have.add("in_library")
             for col, typ in COLUMNS.items():          # new columns are added in place, old data is kept
                 if col not in have:
                     self.conn.execute("ALTER TABLE jobs ADD COLUMN %s %s" % (col, typ))
             self.conn.execute("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                               "job INTEGER, at REAL, text TEXT)")
-            # 0.5.1: which tag in Immich belongs to which album, so a renamed album is recognised
-            self.conn.execute("CREATE TABLE IF NOT EXISTS album_tags (album TEXT, mode TEXT, label TEXT, "
-                              "removed INTEGER DEFAULT 0, PRIMARY KEY (album, mode))")
+            self.conn.execute("DROP TABLE IF EXISTS album_tags")          # 0.7.0: no tags any more
             # 0.4.0: Topaz's website is gone; what was on its way there goes to Gigapixel from the start.
             self.conn.execute("UPDATE jobs SET mode='upscale_reduce' WHERE mode='process'")
             self.conn.execute("UPDATE jobs SET mode='save' WHERE mode='send'")
@@ -141,24 +142,10 @@ class Jobs:
                 "SELECT * FROM jobs WHERE state=? AND next_try<=? ORDER BY id", (state, now or time.time()))]
 
     def busy_with(self, asset):
-        """Whether a job for this Immich picture is still on its way."""
+        """Whether a job for this picture is still on its way."""
         with self.lock:
             return self.conn.execute("SELECT COUNT(*) FROM jobs WHERE orig_asset=? AND state IN (%s)"
                                      % ",".join("?" * len(ACTIVE)), [asset] + ACTIVE).fetchone()[0] > 0
-
-    def album_tags(self):
-        with self.lock:
-            return [dict(r) for r in self.conn.execute("SELECT * FROM album_tags")]
-
-    def keep_album_tag(self, album, mode, label, removed=0):
-        with self.lock:
-            self.conn.execute("INSERT OR REPLACE INTO album_tags VALUES (?,?,?,?)", (album, mode, label, removed))
-            self.conn.commit()
-
-    def forget_album_tag(self, album, mode):
-        with self.lock:
-            self.conn.execute("DELETE FROM album_tags WHERE album=? AND mode=?", (album, mode))
-            self.conn.commit()
 
     def work_on(self, asset):
         """The newest job, other than saving, that made something of this picture or made it itself."""
@@ -170,7 +157,7 @@ class Jobs:
     def saved_into(self, asset):
         """The album this picture was put into when it was saved: (id, name) or None."""
         with self.lock:
-            r = self.conn.execute("SELECT album_id, album_name FROM jobs WHERE orig_asset=? AND in_immich=0 "
+            r = self.conn.execute("SELECT album_id, album_name FROM jobs WHERE orig_asset=? AND in_library=0 "
                                   "AND album_id IS NOT NULL ORDER BY id DESC LIMIT 1", (asset,)).fetchone()
         return (r[0], r[1]) if r else None
 

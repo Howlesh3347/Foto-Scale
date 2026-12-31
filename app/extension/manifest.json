@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Foto Scale",
-  "version": "0.6.4",
-  "description": "Right-click a picture to send it to Foto Scale on your server: into Immich as it is, or upscaled with Gigapixel.",
+  "name": "Harrbor Photos",
+  "version": "0.7.0",
+  "description": "Right-click a picture to add it to your Photos in Harrbor, as it is or upscaled with Gigapixel.",
   "icons": {
     "16": "icons/16.png",
     "32": "icons/32.png",
@@ -26,7 +26,7 @@
     ]
   },
   "action": {
-    "default_title": "Foto Scale: settings",
+    "default_title": "Harrbor Photos: settings",
     "default_icon": {
       "16": "icons/16.png",
       "32": "icons/32.png"
@@ -46,17 +46,5 @@
         ]
       }
     }
-  },
-  "content_scripts": [
-    {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": [
-        "connect.js"
-      ],
-      "run_at": "document_idle",
-      "all_frames": true
-    }
-  ]
+  }
 }

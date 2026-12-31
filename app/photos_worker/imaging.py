@@ -83,28 +83,6 @@ def same_picture(a, b):
     return both / (sx * sy) > 0.93
 
 
-def taken_date(path):
-    """When the picture was taken, from its own photo information (EXIF DateTimeOriginal, else DateTime), as ISO 8601;
-    None if it has none. 0.1.6: both copies in Immich get this date, so the finished one sorts next to its original
-    instead of under the day it was made."""
-    try:
-        with Image.open(path) as im:
-            ex = im.getexif()
-            sub = ex.get_ifd(0x8769) if hasattr(ex, "get_ifd") else {}
-            raw = sub.get(36867) or sub.get(36868) or ex.get(306)
-            off = sub.get(36881) or sub.get(36882) or ""
-    except Exception:
-        return None
-    if not raw:
-        return None
-    m = re.match(r"^\s*(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})", str(raw))
-    if not m or m.group(1) == "0000":
-        return None
-    off = str(off).strip()
-    tz = off if re.match(r"^[+-]\d{2}:\d{2}$", off) else "Z"
-    return "%s-%s-%sT%s:%s:%s.000%s" % (m.group(1), m.group(2), m.group(3), m.group(4), m.group(5), m.group(6), tz)
-
-
 def factor_for(w, h, wanted, longest, megapixels):
     """The largest scale up to the one you chose whose result stays within both limits, in hundredths, as Gigapixel
     takes it. None if the picture would hardly grow."""

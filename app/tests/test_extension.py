@@ -1,6 +1,5 @@
-"""The browser extension (0.2.0): its real background.js run in Node against a real Foto Scale (and a real Immich
-stand-in), with Chrome's chrome.* and Firefox's browser.* APIs; its manifest for Chrome, Edge and Firefox; and the
-downloads in Foto Scale > Devices. The extension in a real Chrome is in test_extension_chrome.py."""
+"""The browser extension (0.2.0): its real background.js run in Node against a real worker, with Chrome's chrome.* and Firefox's browser.* APIs; its manifest for Chrome, Edge and Firefox; and the
+downloads from Harrbor. The extension in a real Chrome is in test_extension_chrome.py."""
 
 import base64
 import io
@@ -112,7 +111,7 @@ def test_settings_saved_win_over_the_preset(app_server):
 def test_not_set_up_yet(app_server, pics):
     out = run(app_server, storage={}, preset={}, click=click("save", src=pics.url + "/art/pic.png"))
     assert [x["title"] for x in out["menus"] if x.get("parentId") == "save"] == ["Library (no album)"]
-    assert out["notifications"][-1]["title"] == "Foto Scale: not sent"
+    assert out["notifications"][-1]["title"] == "Harrbor: not sent"
     assert "settings" in out["notifications"][-1]["message"] and out["badges"][0] == "!"
     assert jobs(app_server.ctx) == []
 
@@ -123,7 +122,7 @@ def test_send_to_library_uploads_the_picture_itself(app_server, pics):
     src = pics.url + "/art/pic.png"
     out = run(app_server, click=click("save", src=src))
     assert out["last"]["how"] == "file" and out["badges"][0] == "✓"
-    assert out["notifications"][-1] == {"title": "Sent to Immich", "message": "Foto Scale is putting it in your library.",
+    assert out["notifications"][-1] == {"title": "Sent to Photos", "message": "It is being added to your library.",
                                         "icon": "ext://icons/128.png"}
     (j,) = jobs(app_server.ctx)
     assert (j["mode"], j["album_id"], j["filename"], j["source_url"], j["page_url"]) == \
@@ -132,7 +131,7 @@ def test_send_to_library_uploads_the_picture_itself(app_server, pics):
     pic_fetch = [f for f in out["fetches"] if f["url"] == src][0]
     fs_fetch = [f for f in out["fetches"] if "/api/ext/capture" in f["url"]][0]
     assert pic_fetch["credentials"] == "include" and not pic_fetch["token"]     # your sign-in on that site, no token
-    assert fs_fetch["credentials"] == "omit" and fs_fetch["token"]              # the token, no cookies to Foto Scale
+    assert fs_fetch["credentials"] == "omit" and fs_fetch["token"]              # the token, no cookies to Harrbor
 
 
 @needs_node
@@ -154,7 +153,7 @@ def test_x_and_pixiv_send_the_link_for_the_original(app_server):
     got = sorted(j["source_url"] for j in jobs(app_server.ctx))
     assert got == sorted(["https://pbs.twimg.com/media/GxAbC?format=jpg&name=small",
                           "https://i.pximg.net/img-master/img/2026/06/25/18/34/18/12345_p0_master1200.jpg"])
-    assert all(original(app_server.ctx, j["id"]) is None for j in jobs(app_server.ctx))   # Foto Scale fetches them
+    assert all(original(app_server.ctx, j["id"]) is None for j in jobs(app_server.ctx))   # Harrbor fetches them
 
 
 @needs_node
@@ -188,7 +187,7 @@ def test_blob_picture_is_read_inside_its_page(app_server, tmp_path):
 @needs_node
 def test_blob_picture_that_cannot_be_read(app_server):
     out = run(app_server, click=click("save", src="blob:https://example.com/gone"), tab={"id": 1}, blob=None)
-    assert out["notifications"][-1]["title"] == "Foto Scale: not sent"
+    assert out["notifications"][-1]["title"] == "Harrbor: not sent"
     assert "could not be read" in out["notifications"][-1]["message"]
     assert jobs(app_server.ctx) == []
 
@@ -197,7 +196,7 @@ def test_blob_picture_that_cannot_be_read(app_server):
 @needs_node
 def test_wrong_token(app_server, pics):
     out = run(app_server, token="fs_wrongwrongwrongwrong", click=click("save", src=pics.url + "/art/pic.png"))
-    assert "did not accept the token" in out["notifications"][-1]["message"] and out["badges"][-1] == "!"
+    assert "did not accept the connection code" in out["notifications"][-1]["message"] and out["badges"][-1] == "!"
     assert jobs(app_server.ctx) == []
 
 
@@ -206,7 +205,7 @@ def test_foto_scale_not_reachable(app_server, pics):
     from tests.conftest import free_port
     dead = "http://127.0.0.1:%d" % free_port()
     out = run(app_server, address=dead, click=click("save", src=pics.url + "/art/pic.png"))
-    assert out["notifications"][-1]["message"] == "Foto Scale is not reachable at %s." % dead
+    assert out["notifications"][-1]["message"] == "Harrbor is not reachable at %s." % dead
 
 
 @needs_node
@@ -223,7 +222,7 @@ def test_settings_page_refresh(app_server):
     out = run(app_server, message={"type": "refresh"})
     assert out["reply"] == {"ok": True, "albums": 2, "error": None}
     bad = run(app_server, token="fs_wrongwrongwrongwrong", message={"type": "refresh"})
-    assert bad["reply"]["ok"] is False and "token" in bad["reply"]["error"]
+    assert bad["reply"]["ok"] is False and "connection code" in bad["reply"]["error"]
 
 
 @needs_node
@@ -249,7 +248,7 @@ def manifest():
 
 
 def test_manifest_for_all_three_browsers():
-    from fotoscale import VERSION
+    from photos_worker import VERSION
     m = manifest()
     assert m["manifest_version"] == 3 and m["version"] == VERSION
     assert m["background"] == {"service_worker": "background.js", "scripts": ["background.js"]}   # Chrome/Edge, Firefox
@@ -261,9 +260,8 @@ def test_manifest_for_all_three_browsers():
     for size, f in m["icons"].items():
         with Image.open(os.path.join(EXT, f)) as im:
             assert im.size == (int(size), int(size)) and im.mode == "RGBA"
-    assert m["content_scripts"] == [{"matches": ["<all_urls>"], "js": ["connect.js"], "run_at": "document_idle",
-                                     "all_frames": True}]
-    for f in ["background.js", "options.html", "options.js", "options.css", "config.json", "connect.js"]:
+    assert "content_scripts" not in m, "nothing runs inside the pages you open"
+    for f in ["background.js", "options.html", "options.js", "options.css", "config.json"]:
         assert os.path.exists(os.path.join(EXT, f)), f
 
 
@@ -272,7 +270,7 @@ def test_no_code_from_elsewhere():
     html = open(os.path.join(EXT, "options.html")).read()
     assert "<script src=\"options.js\"></script>" in html and html.count("<script") == 1
     assert "http://" not in html.split("<body>")[1].split("placeholder")[0]
-    for f in ("background.js", "options.js", "connect.js"):
+    for f in ("background.js", "options.js"):
         src = open(os.path.join(EXT, f)).read()
         assert "eval(" not in src and "new Function" not in src and "importScripts(\"http" not in src
 
@@ -281,19 +279,19 @@ def test_the_preset_file_in_the_source_is_empty():
     assert json.load(open(os.path.join(EXT, "config.json"))) == {}     # no token ever ends up in the repository
 
 
-# -- the downloads in Foto Scale > Devices
+# -- the downloads from Harrbor
 def test_chrome_download_is_set_up(app_server):
-    r = requests.get(app_server.url + "/api/extension/chrome", params={"address": "https://foto-scale.harrbor.com/"})
+    r = requests.get(app_server.url + "/api/extension/chrome", params={"address": "https://api.harrbor.com/"})
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
-    from fotoscale import VERSION
-    assert r.headers["content-disposition"] == 'attachment; filename="foto-scale-chrome-edge-%s.zip"' % VERSION
+    from photos_worker import VERSION
+    assert r.headers["content-disposition"] == 'attachment; filename="harrbor-photos-chrome-edge-%s.zip"' % VERSION
     z = zipfile.ZipFile(io.BytesIO(r.content))
     names = z.namelist()
-    assert all(n.startswith("foto-scale-extension/") for n in names)           # one folder, for "Load unpacked"
-    assert "foto-scale-extension/manifest.json" in names and "foto-scale-extension/icons/128.png" in names
-    c = json.loads(z.read("foto-scale-extension/config.json"))
-    assert c == {"address": "https://foto-scale.harrbor.com", "token": app_server.ctx.settings.get("capture_token")}
-    assert names.count("foto-scale-extension/config.json") == 1
+    assert all(n.startswith("harrbor-photos-extension/") for n in names)           # one folder, for "Load unpacked"
+    assert "harrbor-photos-extension/manifest.json" in names and "harrbor-photos-extension/icons/128.png" in names
+    c = json.loads(z.read("harrbor-photos-extension/config.json"))
+    assert c == {"address": "https://api.harrbor.com", "token": app_server.ctx.settings.get("capture_token")}
+    assert names.count("harrbor-photos-extension/config.json") == 1
 
 
 def test_firefox_download_is_an_xpi(app_server):
@@ -325,36 +323,9 @@ def test_image_carries_the_extension():
     assert "COPY extension ./extension" in d
 
 
-# -- 0.2.1: connecting from Foto Scale > Devices (needed for the signed Firefox copy, which cannot carry settings)
-@needs_node
-def test_connect_request_waits_for_your_yes(app_server):
-    tok = app_server.ctx.settings.get("capture_token")
-    out = run(app_server, storage={}, preset={}, message={"type": "connect", "address": app_server.url, "token": tok},
-              sender={"url": app_server.url + "/#devices", "tab": {"id": 3}})
-    assert out["reply"] == {"ok": True} and out["optionsOpened"] is True
-    assert out["storage"]["pending"] == {"address": app_server.url, "token": "set"}
-    assert out["storage"]["address"] is None and out["storage"]["token"] is None       # nothing saved yet
-
-
-@needs_node
-@pytest.mark.parametrize("sender_url", ["https://evil.example/fake-devices", "", "not a url"])
-def test_connect_request_from_another_site_is_ignored(app_server, sender_url):
-    tok = app_server.ctx.settings.get("capture_token")
-    out = run(app_server, storage={}, preset={}, message={"type": "connect", "address": app_server.url, "token": tok},
-              sender={"url": sender_url})
-    assert out["reply"] == {"ok": False} and out["storage"]["pending"] is None and "optionsOpened" not in out
-
-
-@needs_node
-def test_connect_request_with_a_bad_token_is_ignored(app_server):
-    out = run(app_server, storage={}, preset={}, message={"type": "connect", "address": app_server.url, "token": "nope"},
-              sender={"url": app_server.url + "/"})
-    assert out["reply"] == {"ok": False} and out["storage"]["pending"] is None
-
-
 # -- 0.2.1: the signed Firefox copy
 def fake_signed_xpi(path, version=None):
-    from fotoscale import VERSION
+    from photos_worker import VERSION
     m = manifest()
     m["version"] = version or VERSION
     with zipfile.ZipFile(path, "w") as z:
@@ -366,24 +337,21 @@ def fake_signed_xpi(path, version=None):
 
 
 def test_signed_firefox_copy_is_served_as_it_is(app_server, tmp_path, monkeypatch):
-    import fotoscale.server as srv
+    import photos_worker.server as srv
     signed = tmp_path / "signed"
     signed.mkdir()
-    fake_signed_xpi(str(signed / "foto-scale-firefox.xpi"))
-    assert requests.get(app_server.url + "/api/extension").json()["firefox_signed"] is False
+    fake_signed_xpi(str(signed / "harrbor-photos-firefox.xpi"))
     monkeypatch.setattr(srv, "EXTENSION_SIGNED", str(signed))
-    assert requests.get(app_server.url + "/api/extension").json() == {"version": __import__("fotoscale").VERSION,
-                                                                      "firefox_signed": True}
     r = requests.get(app_server.url + "/api/extension/firefox", params={"address": "https://fs.example"})
-    assert r.content == open(signed / "foto-scale-firefox.xpi", "rb").read()        # untouched: the signature holds
+    assert r.content == open(signed / "harrbor-photos-firefox.xpi", "rb").read()        # untouched: the signature holds
     assert json.loads(zipfile.ZipFile(io.BytesIO(r.content)).read("config.json")) == {}
     chrome = zipfile.ZipFile(io.BytesIO(requests.get(app_server.url + "/api/extension/chrome").content))
-    assert json.loads(chrome.read("foto-scale-extension/config.json"))["token"]     # Chrome still comes set up
+    assert json.loads(chrome.read("harrbor-photos-extension/config.json"))["token"]     # Chrome still comes set up
 
 
 def test_empty_signed_file_is_not_used(app_server, tmp_path, monkeypatch):
-    import fotoscale.server as srv
-    (tmp_path / "foto-scale-firefox.xpi").write_bytes(b"")
+    import photos_worker.server as srv
+    (tmp_path / "harrbor-photos-firefox.xpi").write_bytes(b"")
     monkeypatch.setattr(srv, "EXTENSION_SIGNED", str(tmp_path))
     r = requests.get(app_server.url + "/api/extension/firefox")
     assert json.loads(zipfile.ZipFile(io.BytesIO(r.content)).read("config.json"))["token"]

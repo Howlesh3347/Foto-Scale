@@ -10,12 +10,12 @@ import pytest
 import requests
 from PIL import Image
 
-from fotoscale import imaging
+from photos_worker import imaging
 from tests.conftest import picture
 
 
 def token(srv):
-    return {"X-Foto-Scale-Token": srv.ctx.settings.get("capture_token")}
+    return {"X-Harrbor-Token": srv.ctx.settings.get("capture_token")}
 
 
 def capture(srv, path, mode="save", album=""):
@@ -87,7 +87,7 @@ def test_previews_need_the_token(app_server, tmp_path):
     jid = capture(app_server, picture(tmp_path / "a.png", 300, 200))
     assert requests.get(app_server.url + "/api/ext/jobs/%d/thumb" % jid).status_code == 401
     assert requests.get(app_server.url + "/api/ext/jobs/%d/thumb" % jid,
-                        headers={"X-Foto-Scale-Token": "fs_" + "0" * 48}).status_code == 401
+                        headers={"X-Harrbor-Token": "fs_" + "0" * 48}).status_code == 401
     assert requests.get(app_server.url + "/api/ext/jobs?ids=%d" % jid).status_code == 401
 
 
@@ -105,19 +105,19 @@ def test_link_picture_gets_its_preview_when_it_is_fetched(app_server, tmp_path):
     assert not os.path.exists(d)                                    # the work folder is cleaned, the preview stays
 
 
-def test_older_pictures_get_a_preview_from_immich_once(app_server, immich, tmp_path):
+def test_older_pictures_get_a_preview_from_photos_once(app_server, photos, tmp_path):
     ctx = app_server.ctx
     jid = capture(app_server, picture(tmp_path / "old.png", 1000, 500))
     ctx.pipeline.tick()
     assert ctx.jobs.get(jid)["state"] == "finished"
     os.remove(ctx.pipeline.thumb_path(jid))                         # as if it went through before 0.2.6
-    immich.thumb_calls = 0
+    photos.small_calls = 0
     st = requests.get(app_server.url + "/api/status").json()
     assert [j["thumb"] for j in st["jobs"] if j["id"] == jid] == [True]
     for _ in range(3):
         r = requests.get(app_server.url + "/api/jobs/%d/thumb" % jid)
         assert r.status_code == 200 and jpeg_size(r.content) == (250, 125)
-    assert immich.thumb_calls == 1                                  # made once, then kept
+    assert photos.small_calls == 1                                  # made once, then kept
 
 
 def test_no_preview_anywhere_is_a_404(app_server):

@@ -1,4 +1,4 @@
-/* Runs the extension's real background.js in Node with stand-in browser APIs, against a real Foto Scale.
+/* Runs the extension's real background.js in Node with stand-in browser APIs, against a real worker.
    node harness.js '<json>'   {ns: "chrome"|"browser", ext: dir, storage: {...}, preset: {...}|null,
                                click: {menuItemId, srcUrl, pageUrl}, tab: {...}, blobData: "data:..."}
    Prints one JSON line: what the menu holds, what was sent, notifications, badges, storage. */
@@ -19,7 +19,7 @@ async function fetchShim(url, init) {
     return fs.existsSync(f) ? new Response(fs.readFileSync(f), { status: 200 }) : new Response("", { status: 404 });
   }
   out.fetches.push({ url: url.replace(/\?.*$/, ""), credentials: init && init.credentials,
-                     token: !!(init && init.headers && init.headers["X-Foto-Scale-Token"]) });
+                     token: !!(init && init.headers && init.headers["X-Harrbor-Token"]) });
   return realFetch(url, init);
 }
 const api = {
@@ -42,7 +42,7 @@ sandbox[cfg.ns] = api;
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(cfg.ext, "background.js"), "utf8"), sandbox, { filename: "background.js" });
-const FS = sandbox.__fotoScale;
+const FS = sandbox.__harrborPhotos;
 (async () => {
   for (const f of listeners.installed || []) f({ reason: "install" });
   await new Promise(r => setTimeout(r, 400));            // menus and albums settle
@@ -52,8 +52,7 @@ const FS = sandbox.__fotoScale;
   }
   if (cfg.click) out.result = await FS.onMenuClick(cfg.click, cfg.tab || { id: 7, url: cfg.click.pageUrl });
   if (cfg.action) { for (const f of listeners.action || []) f(); }
-  out.storage = { address: store.address || null, token: store.token ? "set" : null, albums: (store.albums || []).map(a => a.name),
-                  pending: store.pending ? { address: store.pending.address, token: store.pending.token ? "set" : null } : null };
+  out.storage = { address: store.address || null, token: store.token ? "set" : null, albums: (store.albums || []).map(a => a.name) };
   out.last = FS.state.last;
   out.alarmListeners = (listeners.alarm || []).length;
   process.stdout.write(JSON.stringify(out) + "\n");
